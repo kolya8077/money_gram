@@ -8,7 +8,8 @@
   var SCOPE = 'https://www.googleapis.com/auth/drive.file';
   var FILE_NAME = cfg.GDRIVE_FILE_NAME || 'money_data.json';
   var K = { id: 'money_drive_file_id', sync: 'money_drive_synced', tok: 'money_drive_token', exp: 'money_drive_token_exp',
-            linked: 'money_drive_linked', state: 'money_drive_state', auto: 'money_drive_auto_ts' };
+            linked: 'money_drive_linked', state: 'money_drive_state', auto: 'money_drive_auto_ts',
+            back: 'money_drive_back' };
   var API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files';
   var busy = false, again = false, timer = null, conflict = false, needLogin = false, lastOk = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -35,8 +36,15 @@
     }));
   }
   // Повернення від Google: токен або помилка приходять у #hash
+  // Інші сторінки сайту (напр. car_noties) входять через цю сторінку: Google знає лише її адресу.
+  // Вони кладуть у K.back свою адресу, і після входу ми повертаємо туди.
+  function goBack() {
+    var back = ls(K.back); ls(K.back, null);
+    if (back && back.indexOf(location.origin + '/') === 0 && back.split('#')[0] !== location.href.split('#')[0]) { location.replace(back); return true; }
+    return false;
+  }
   function readReturn() {
-    if (location.hash.indexOf('state=') < 0) return;
+    if (location.hash.indexOf('state=') < 0) return false;
     var p = new URLSearchParams(location.hash.slice(1));
     history.replaceState(null, '', location.pathname + location.search);
     if (p.get('state') !== ls(K.state)) return;
@@ -48,6 +56,7 @@
     } else {
       needLogin = true;   // напр. interaction_required: треба увійти вручну
     }
+    return goBack();
   }
   // Тихий вхід лише якщо вже входив раніше, не частіше ніж раз на 2 хв і коли не відкрито жодного вікна
   function canAutoLogin() {
@@ -159,7 +168,7 @@
     enabled: function () { return !!cfg.GDRIVE_CLIENT_ID && /^https:$|^http:$/.test(location.protocol); },
     openDialog: function () { openDialog(false); },
     start: function () {
-      readReturn();
+      if (readReturn()) return;
       sync();
       window.addEventListener('online', function () { sync(); });
       document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(); });

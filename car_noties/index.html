@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<title>Нотатник по авто</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<script src="../config.js"></script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #16191d; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #2f6fed; --pos: #15803d; --neg: #c2410c; --warn: #b45309; --bar: #2f6fed; --bar2: #15803d;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1114; --card: #191c21; --text: #eef0f3; --muted: #9aa3ae; --line: #2a2f36;
+            --accent: #6b9bff; --pos: #4ade80; --neg: #fb923c; --warn: #fbbf24; --bar: #6b9bff; --bar2: #4ade80; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1100px; margin: 0 auto;
+          padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 40px max(16px, env(safe-area-inset-left)); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 14px; }
+  header h1 { font-size: 20px; margin: 0; flex: 1 1 auto; }
+  button, select, input, textarea { font: inherit; color: var(--text); }
+  button, a.btn { color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
+           min-height: 40px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto; }
+  .tabs button { min-height: 36px; white-space: nowrap; }
+  .tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 719px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { margin: 0; }
+  .kpi .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .l { font-size: 13px; color: var(--muted); }
+  .kpi .s { font-size: 12px; color: var(--muted); }
+  .ok { color: var(--pos); } .warn { color: var(--warn); } .bad { color: var(--neg); }
+  .track { height: 8px; background: var(--line); border-radius: 4px; margin-top: 8px; overflow: hidden; }
+  .fill { height: 100%; background: var(--bar); border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 6px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  th:first-child, td:first-child { text-align: left; }
+  td.note { text-align: left; white-space: normal; color: var(--muted); font-size: 13px; }
+  tr.row { cursor: pointer; } tr.row:hover td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .scroll { overflow-x: auto; }
+  .muted { color: var(--muted); }
+  .chart { display: flex; align-items: flex-end; gap: 6px; height: 160px; padding-top: 8px; }
+  .chart .col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+  .chart .b { width: 100%; max-width: 46px; background: var(--bar); border-radius: 6px 6px 0 0; min-height: 2px; }
+  .chart .val { font-size: 11px; color: var(--muted); margin-bottom: 3px; white-space: nowrap; }
+  .chart .lab { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .chart.green .b { background: var(--bar2); }
+  .grid2 { display: grid; gap: 12px; grid-template-columns: 1fr; }
+  @media (min-width: 760px) { .grid2 { grid-template-columns: 1fr 1fr; } .grid2 .card { margin-bottom: 0; } }
+  .f { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .f label { font-size: 13px; color: var(--muted); }
+  .f input, .f select, .f textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+     padding: 9px 12px; min-height: 44px; width: 100%; min-width: 0; font-size: 16px; }
+  .f textarea { min-height: 70px; resize: vertical; }
+  .two { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+  .res { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-variant-numeric: tabular-nums; }
+  .res b { text-align: right; }
+  .svc { padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .svc:last-child { border-bottom: 0; }
+  .svc .t { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; }
+  .svc .m { font-size: 13px; color: var(--muted); }
+  .svc .n { font-size: 13px; white-space: pre-line; margin-top: 2px; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); font-weight: 500; }
+  .start { text-align: center; padding: 40px 16px; }
+  .start p { color: var(--muted); max-width: 480px; margin: 10px auto 18px; }
+  .msg { margin: 8px 0; font-size: 14px; } .msg.err { color: var(--neg); } .msg.okm { color: var(--pos); }
+  .bar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--text);
+           padding: 18px; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog h3 { margin: 0 0 12px; font-size: 18px; }
+  .actions { display: flex; gap: 8px; margin-top: 14px; }
+  .actions .primary { flex: 1; }
+  .actions .del { color: var(--neg); }
+  .ferr { color: var(--neg); font-size: 14px; min-height: 1em; }
+  @media (max-width: 519px) {
+    dialog { margin: auto 0 0 0; width: 100vw; max-width: 100vw; border-radius: 18px 18px 0 0;
+             padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+    header { display: grid; grid-template-columns: 1fr 1fr; }
+    header h1 { grid-column: 1 / 3; }
+    header > * { width: 100%; justify-content: center; }
+  }
+  .banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .banner > span:first-child { flex: 1 1 240px; }
+  .rem { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .rem:last-child { border-bottom: 0; }
+  .rem .t { font-weight: 600; cursor: pointer; }
+  .rem .left { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+  .rem .m { font-size: 13px; color: var(--muted); }
+  .rem .track { grid-column: 1 / -1; margin-top: 4px; }
+  .kpis { grid-template-columns: repeat(5, 1fr); }
+  @media (max-width: 899px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 599px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  .mini { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🚗 Нотатник по авто</h1>
+    <a class="btn" href="../">💰 Фінанси</a>
+    <button id="driveBtn" hidden>☁️ Drive</button>
+    <button id="addFuelBtn" class="primary" hidden>⛽ Заправка</button>
+  </header>
+  <div class="card banner" id="banner" hidden>
+    <span id="bannerText"></span>
+    <span class="bar-actions" id="bannerBtns"></span>
+  </div>
+
+  <section class="card start" id="start" hidden>
+    <h2 style="color:var(--text);font-size:18px">Даних ще немає</h2>
+    <p>Відкрий свою таблицю <i>Ford розрахунок.xlsx</i> (або бекап <i>car_data.json</i>). Сторінка забере заправки,
+       заміну мастила і ремонти, а далі пам'ятатиме все сама, навіть без інтернету.</p>
+    <div class="bar-actions" style="justify-content:center">
+      <button class="primary" data-open-file>📂 Відкрити таблицю або бекап</button>
+      <button id="startEmpty">Почати з нуля</button>
+    </div>
+    <div class="msg" id="startMsg"></div>
+  </section>
+
+  <div id="app" hidden>
+    <nav class="tabs" id="tabs">
+      <button data-tab="sum" class="on">Огляд</button>
+      <button data-tab="fuel">⛽ Заправки</button>
+      <button data-tab="rem">🔔 Нагадування</button>
+      <button data-tab="svc">🔧 Обслуговування</button>
+      <button data-tab="trip">🧮 Поїздка</button>
+      <button data-tab="data">⚙️ Дані</button>
+    </nav>
+
+    <!-- ОГЛЯД -->
+    <section data-pane="sum">
+      <div class="kpis">
+        <div class="card kpi"><div class="l">Одометр</div><div class="v" id="kOdo">—</div><div class="s" id="kOdoS"></div></div>
+        <div class="card kpi"><div class="l">До заміни мастила</div><div class="v" id="kOil">—</div><div class="s" id="kOilS"></div>
+          <div class="track"><div class="fill" id="kOilBar"></div></div></div>
+        <div class="card kpi"><div class="l">Середня витрата</div><div class="v" id="kCons">—</div><div class="s" id="kConsS"></div></div>
+        <div class="card kpi"><div class="l">На пальне за рік</div><div class="v" id="kYear">—</div><div class="s" id="kYearS"></div></div>
+        <div class="card kpi"><div class="l">Ремонти за рік</div><div class="v" id="kRep">—</div><div class="s" id="kRepS"></div></div>
+      </div>
+      <div class="card" id="dueCard" hidden><h2>Скоро треба зробити</h2><div id="dueList"></div></div>
+      <div class="grid2">
+        <div class="card"><h2>Гроші на пальне по місяцях, грн</h2><div class="chart" id="chMoney"></div></div>
+        <div class="card"><h2>Пробіг по місяцях, км</h2><div class="chart green" id="chKm"></div></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h2>По місяцях</h2>
+        <div class="scroll"><table id="tMonths"></table></div>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">Витрата рахується так: літри, залиті за місяць, ÷ кілометри за місяць × 100.
+          У дужках — літри безкоштовного пального: вони йдуть у витрату л/100, а в гривні рахуються як 0.</p>
+      </div>
+      <div class="card"><h2>Останні роботи</h2><div id="lastSvc"></div></div>
+    </section>
+
+    <!-- ЗАПРАВКИ -->
+    <section data-pane="fuel" hidden>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+          <h2 style="margin:0">Усі заправки</h2>
+          <button class="primary" id="addFuel2">➕ Заправка</button>
+        </div>
+        <div class="scroll"><table id="tFuel"></table></div>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">Натисни на рядок, щоб змінити або видалити.
+          Дистанція = одометр зараз − одометр на попередній заправці. Л/100 км по одній заправці точне лише при повному баку.</p>
+      </div>
+    </section>
+
+    <!-- НАГАДУВАННЯ -->
+    <section data-pane="rem" hidden>
+      <div class="card">
+        <h2>Перевірити на одометрі</h2>
+        <div class="two" style="align-items:end">
+          <div class="f" style="margin:0"><label for="chkOdo">Кілометри на спідометрі</label><input id="chkOdo" type="number" inputmode="numeric"></div>
+          <button id="chkSave" style="min-height:44px">Запам'ятати як поточний</button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:8px 0 0" id="chkHint">Введи кілометри, щоб побачити, що вже пора робити. Одометр сам оновлюється після кожної заправки.</p>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+          <h2 style="margin:0">Нагадування за кілометрами</h2>
+          <button class="primary" id="addRem">➕ Нагадування</button>
+        </div>
+        <div id="remList"></div>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">Останній раз береться з записів обслуговування, у назві яких є «слово для пошуку»
+          (напр. «мастил» знайде «Заміна мастила»). «✓ Зроблено» відкриває новий запис обслуговування.</p>
+      </div>
+    </section>
+
+    <!-- ОБСЛУГОВУВАННЯ -->
+    <section data-pane="svc" hidden>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+          <h2 style="margin:0">Мастило, фільтри та ремонти</h2>
+          <button class="primary" id="addSvc">➕ Запис</button>
+        </div>
+        <div id="svcList"></div>
+      </div>
+    </section>
+
+    <!-- ПОЇЗДКА -->
+    <section data-pane="trip" hidden>
+      <div class="grid2">
+        <div class="card">
+          <h2>Скільки коштуватиме поїздка</h2>
+          <div class="two">
+            <div class="f"><label for="tDist">Відстань, км</label><input id="tDist" type="number" inputmode="decimal" value="800"></div>
+            <div class="f"><label for="tPeople">Людей</label><input id="tPeople" type="number" inputmode="numeric" value="1" min="1"></div>
+          </div>
+          <div class="two">
+            <div class="f"><label for="tPrice">Ціна пального, грн/л</label><input id="tPrice" type="number" inputmode="decimal" step="0.01"></div>
+            <div class="f"><label for="tCons">Витрата, л/100 км</label><input id="tCons" type="number" inputmode="decimal" step="0.1" value="7"></div>
+          </div>
+          <div class="bar-actions">
+            <button class="mini" id="tUseLast">Ціна з останньої заправки</button>
+            <button class="mini" id="tUseAvg">Моя середня витрата</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Результат</h2>
+          <div class="res">
+            <span>Пального</span><b id="rL">—</b>
+            <span>Загальна вартість</span><b id="rSum">—</b>
+            <span>Вартість 1 км</span><b id="rKm">—</b>
+            <span>На 1 людину</span><b id="rPer">—</b>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ДАНІ -->
+    <section data-pane="data" hidden>
+      <div class="card">
+        <h2>Заправки зі сторінки фінансів</h2>
+        <div class="f"><label for="sFinCat">Категорія витрат на пальне</label><select id="sFinCat"></select></div>
+        <p class="muted" style="font-size:13px;margin:0 0 10px">Кожна витрата в цій категорії, у коментарі якої є одометр, сама стає заправкою.
+          Пиши в коментарі одометр, напр. <b>307250</b>. Можна додати літри: <b>307250 32л</b>. Без літрів сторінка оцінить їх за останньою ціною (позначка ≈).</p>
+        <div class="msg" id="finMsg"></div>
+      </div>
+      <div class="card">
+        <h2>Google Drive</h2>
+        <p class="muted" style="font-size:13px;margin:0 0 10px">Файл <b>car_data.json</b> у твоєму Drive. Вхід той самий, що на сторінці фінансів.
+          Дані беруться з Drive при відкритті і записуються після кожної зміни.</p>
+        <div class="bar-actions">
+          <button id="gIn" class="primary">🔑 Увійти в Google</button>
+          <button id="gPush">⬆️ Записати цю версію</button>
+          <button id="gPull">⬇️ Взяти версію з Drive</button>
+        </div>
+        <div class="msg" id="gMsg"></div>
+      </div>
+      <div class="card">
+        <h2>Файли</h2>
+        <div class="bar-actions">
+          <button data-open-file>📂 Відкрити таблицю або бекап</button>
+          <button id="exportJson">💾 Зберегти бекап (car_data.json)</button>
+        </div>
+        <p class="muted" style="font-size:13px">Дані живуть у пам'яті цього браузера. Якщо очистити дані Safari або видалити іконку, вони зникнуть,
+          тож час від часу зберігай бекап. Відкриття таблиці <b>замінює</b> всі поточні записи.</p>
+        <div class="msg" id="dataMsg"></div>
+      </div>
+    </section>
+  </div>
+  <input type="file" id="file" accept=".xlsx,.json,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+</div>
+
+<!-- Форма заправки -->
+<dialog id="dFuel">
+  <form method="dialog" id="fFuel">
+    <h3 id="dFuelT">Заправка</h3>
+    <div class="two">
+      <div class="f"><label for="fuDate">Дата</label><input id="fuDate" type="date" required></div>
+      <div class="f"><label for="fuOdo">Одометр, км</label><input id="fuOdo" type="number" inputmode="numeric" required></div>
+    </div>
+    <div class="two">
+      <div class="f"><label for="fuLit">Літри</label><input id="fuLit" type="number" inputmode="decimal" step="0.01" required></div>
+      <div class="f"><label for="fuPrice">Ціна, грн/л (0 = безкоштовне)</label><input id="fuPrice" type="number" inputmode="decimal" step="0.01"></div>
+    </div>
+    <div class="f"><label for="fuNote">Нотатка</label><input id="fuNote" type="text" placeholder="АЗС, талони, повний бак…"></div>
+    <div class="ferr" id="fuErr"></div>
+    <div class="actions">
+      <button type="button" class="del" id="fuDel" hidden>Видалити</button>
+      <button type="button" id="fuCancel">Скасувати</button>
+      <button type="submit" class="primary">Зберегти</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Форма нагадування -->
+<dialog id="dRem">
+  <form method="dialog" id="fRem">
+    <h3 id="dRemT">Нагадування</h3>
+    <div class="f"><label for="reTitle">Що робити</label><input id="reTitle" type="text" required placeholder="Заміна ГРМ"></div>
+    <div class="two">
+      <div class="f"><label for="reInt">Кожні, км</label><input id="reInt" type="number" inputmode="numeric" required></div>
+      <div class="f"><label for="reLast">Останній раз, км</label><input id="reLast" type="number" inputmode="numeric" placeholder="з записів"></div>
+    </div>
+    <div class="f"><label for="reMatch">Слово для пошуку в записах</label><input id="reMatch" type="text" placeholder="грм"></div>
+    <div class="ferr" id="reErr"></div>
+    <div class="actions">
+      <button type="button" class="del" id="reDel" hidden>Видалити</button>
+      <button type="button" id="reCancel">Скасувати</button>
+      <button type="submit" class="primary">Зберегти</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Форма обслуговування -->
+<dialog id="dSvc">
+  <form method="dialog" id="fSvc">
+    <h3 id="dSvcT">Запис</h3>
+    <div class="f"><label for="svKind">Тип</label>
+      <select id="svKind"><option value="oil">Мастило та фільтри</option><option value="repair">Ремонт</option></select></div>
+    <div class="f"><label for="svTitle">Що зроблено</label><input id="svTitle" type="text" required></div>
+    <div class="two">
+      <div class="f"><label for="svOdo">Одометр, км</label><input id="svOdo" type="number" inputmode="numeric"></div>
+      <div class="f"><label for="svDate">Дата</label><input id="svDate" type="date"></div>
+    </div>
+    <div class="f"><label for="svCost">Вартість, грн</label><input id="svCost" type="number" inputmode="decimal" step="0.01" placeholder="необов'язково"></div>
+    <div class="f"><label for="svNote">Нотатка</label><textarea id="svNote"></textarea></div>
+    <div class="ferr" id="svErr"></div>
+    <div class="actions">
+      <button type="button" class="del" id="svDel" hidden>Видалити</button>
+      <button type="button" id="svCancel">Скасувати</button>
+      <button type="submit" class="primary">Зберегти</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(function () {
+  'use strict';
+  var STORE = 'car_notes_v1';
+  var FIN_STORE = 'money_bot_backup_v1';   // база сторінки фінансів (той самий сайт, та сама пам'ять браузера)
+  var MONTHS = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
+  var MSHORT = ['січ','лют','бер','кві','тра','чер','лип','сер','вер','жов','лис','гру'];
+  var $ = function (id) { return document.getElementById(id); };
+  var db = null;
+
+  // ---------- сховище ----------
+  function defaultReminders() {
+    return [
+      { id: uid(), title: 'Мастило та фільтри', interval: 10000, lastOdo: null, match: 'мастил', oil: true },
+      { id: uid(), title: 'Заміна ГРМ', interval: 60000, lastOdo: null, match: 'грм' }
+    ];
+  }
+  function emptyDb() {
+    return { version: 2, updated: '', settings: { odo: null, finCat: undefined }, fuel: [], service: [],
+             reminders: defaultReminders(), finIgnored: [] };
+  }
+  function load() { try { var r = localStorage.getItem(STORE); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+  function persist() { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) { alertMsg('dataMsg', 'Не вдалося зберегти: ' + e.message, true); } }
+  // Будь-яка зміна користувача: позначаємо час і віддаємо в Drive
+  function save() { db.updated = new Date().toISOString(); persist(); Drive.changed(); }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function normalize(d) {
+    var n = emptyDb();
+    n.updated = d && d.updated || '';
+    var st = d && d.settings || {};
+    n.settings.odo = st.odo ? +st.odo : null;
+    n.settings.finCat = st.finCat === undefined ? undefined : st.finCat;
+    (d && d.fuel || []).forEach(function (f) {
+      if (!f || !f.date) return;
+      var r = { id: f.id || uid(), date: String(f.date).slice(0, 10), odo: +f.odo || 0, liters: +f.liters || 0, price: +f.price || 0, note: f.note || '' };
+      if (f.sum != null) r.sum = +f.sum;
+      if (f.est) r.est = true; if (f.fin) r.fin = String(f.fin); if (f.edited) r.edited = true;
+      n.fuel.push(r);
+    });
+    (d && d.service || []).forEach(function (s) {
+      if (!s || !s.title) return;
+      n.service.push({ id: s.id || uid(), kind: s.kind === 'oil' ? 'oil' : 'repair', title: String(s.title), odo: s.odo ? +s.odo : null,
+                       date: s.date ? String(s.date).slice(0, 10) : '', cost: s.cost ? +s.cost : null, note: s.note || '' });
+    });
+    if (d && Array.isArray(d.reminders)) {
+      n.reminders = d.reminders.filter(function (r) { return r && r.title && +r.interval > 0; }).map(function (r) {
+        return { id: r.id || uid(), title: String(r.title), interval: +r.interval, lastOdo: r.lastOdo ? +r.lastOdo : null,
+                 match: r.match || '', oil: !!r.oil };
+      });
+    } else if (d && d.settings && d.settings.oilInterval) {
+      n.reminders[0].interval = +d.settings.oilInterval;   // стара версія сторінки
+    }
+    n.finIgnored = Array.isArray(d && d.finIgnored) ? d.finIgnored.map(String) : [];
+    return n;
+  }
+
+  // ---------- формат ----------
+  function nf(v, d) { return (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString('uk-UA', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  function money(v) { return nf(v, 0) + ' грн'; }
+  function fdate(s) { if (!s) return ''; var p = s.split('-'); return p[2] + '.' + p[1] + '.' + p[0]; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function todayStr() { var d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+
+  // ---------- розрахунки ----------
+  function fuelSum(r) { return r.sum != null ? r.sum : Math.round(r.liters * r.price * 100) / 100; }
+  function fuelRows() {
+    var rows = db.fuel.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.odo - b.odo; });
+    var prev = null;
+    rows.forEach(function (r) {
+      r.total = fuelSum(r);
+      r.dist = prev ? Math.max(0, r.odo - prev.odo) : 0;
+      r.l100 = r.dist > 0 && r.liters > 0 ? r.liters / r.dist * 100 : null;
+      r.perKm = r.dist > 0 ? r.total / r.dist : null;
+      prev = r;
+    });
+    return rows;
+  }
+  function currentOdo() {
+    var m = db.settings.odo || 0;
+    db.fuel.forEach(function (f) { if (f.odo > m) m = f.odo; });
+    db.service.forEach(function (s) { if (s.odo > m) m = s.odo; });
+    return m || null;
+  }
+  function remLast(r) {
+    var best = r.lastOdo || 0, src = r.lastOdo ? 'вручну' : '', w = (r.match || '').toLowerCase().trim();
+    db.service.forEach(function (s) {
+      if (!s.odo) return;
+      var hit = (r.oil && s.kind === 'oil') || (w && s.title.toLowerCase().indexOf(w) >= 0);
+      if (hit && s.odo > best) { best = s.odo; src = s.date ? fdate(s.date) : ''; }
+    });
+    return best ? { odo: best, src: src } : null;
+  }
+  function remState(r, odo) {
+    var last = remLast(r);
+    if (!last) return { last: null, next: null, left: null, done: 0 };
+    var next = last.odo + r.interval;
+    return { last: last, next: next, left: odo ? next - odo : null, done: odo ? Math.min(1, Math.max(0, (odo - last.odo) / r.interval)) : 0 };
+  }
+  function remClass(left, interval) { return left == null ? '' : left < 0 ? 'bad' : left < Math.min(1000, interval * 0.1) ? 'warn' : 'ok'; }
+  function byMonth(rows) {
+    var map = {}, list = [];
+    rows.forEach(function (r, i) {
+      var k = r.date.slice(0, 7);
+      if (!map[k]) { map[k] = { key: k, sum: 0, liters: 0, dist: 0, free: 0 }; list.push(map[k]); }
+      var m = map[k];
+      if (i === 0) return; // перший запис — лише стартовий одометр
+      m.sum += r.total; m.liters += r.liters; m.dist += r.dist; if (!r.price && !r.total) m.free += r.liters;
+    });
+    list.forEach(function (m) { m.l100 = m.dist ? m.liters / m.dist * 100 : null; m.perKm = m.dist ? m.sum / m.dist : null; });
+    return list;
+  }
+  function avgCons(rows) {
+    var L = 0, D = 0;
+    rows.forEach(function (r, i) { if (i > 0) { L += r.liters; D += r.dist; } });
+    return D ? L / D * 100 : null;
+  }
+  function lastPrice(rows, before) {
+    for (var i = rows.length - 1; i >= 0; i--) if (rows[i].price > 0 && !rows[i].est && (!before || rows[i].date <= before)) return rows[i].price;
+    for (i = rows.length - 1; i >= 0; i--) if (rows[i].price > 0 && !rows[i].est) return rows[i].price;
+    return null;
+  }
+
+  // ---------- заправки зі сторінки фінансів ----------
+  var FUEL_WORDS = /пальн|бенз|заправ|палив|дизел|солярк|\bгаз\b|азс/i;
+  function finData() { try { var r = localStorage.getItem(FIN_STORE); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+  function finCategories(fd) {
+    return (fd && fd.categories || []).filter(function (c) { return c.type !== 'income'; });
+  }
+  function finFuelCat(fd) {
+    if (db.settings.finCat !== undefined) return db.settings.finCat;
+    var c = finCategories(fd).filter(function (c) { return FUEL_WORDS.test(c.title || ''); })[0];
+    return c ? c.id : null;
+  }
+  // «307 250 32,5л 90.9 грн/л» → { odo, liters, price }
+  function parseComment(text) {
+    var t = String(text || '').replace(/(\d)[\s\u00a0](?=\d{3}\b)/g, '$1'), m, out = {};
+    if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*грн\s*\/\s*л/i))) { out.price = +m[1].replace(',', '.'); t = t.replace(m[0], ' '); }
+    if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:л|l)(?![а-яіїєґa-z])/i))) { out.liters = +m[1].replace(',', '.'); t = t.replace(m[0], ' '); }
+    var nums = (t.match(/\d{4,7}/g) || []).map(Number).filter(function (n) { return n >= 1000; });
+    if (nums.length) out.odo = Math.max.apply(null, nums);
+    return out;
+  }
+  function syncFromFinance() {
+    var fd = finData();
+    if (!fd || !Array.isArray(fd.transactions)) return { ok: false, why: 'nodata' };
+    var cat = finFuelCat(fd);
+    if (cat == null) return { ok: false, why: 'nocat' };
+    var have = {}, changed = 0, added = 0, skipped = 0;
+    db.fuel.forEach(function (f) { if (f.fin) have[f.fin] = f; });
+    var ign = {}; db.finIgnored.forEach(function (k) { ign[k] = 1; });
+    var rows = fuelRows();
+    fd.transactions.forEach(function (t) {
+      if (t.type !== 'expense' || t.category_id !== cat) return;
+      var key = 'fin:' + (t.id != null ? t.id : t.date + '|' + (t.time || '') + '|' + t.amount);
+      if (ign[key]) return;
+      var c = parseComment(t.comment);
+      if (!c.odo) { skipped++; return; }
+      var sum = Math.round(t.amount) / 100, rec = have[key];
+      if (rec && rec.edited) return;   // правив вручну на цій сторінці — не чіпаємо
+      var liters = c.liters, price = c.price, est = false;
+      if (!liters && price) liters = Math.round(sum / price * 100) / 100;
+      if (!liters) { var lp = lastPrice(rows, t.date); if (lp) { liters = Math.round(sum / lp * 100) / 100; est = true; } }
+      if (liters && !price) price = Math.round(sum / liters * 100) / 100;
+      var nr = { id: rec ? rec.id : uid(), date: t.date, odo: c.odo, liters: liters || 0, price: price || 0, sum: sum,
+                 note: (t.comment || '').trim(), fin: key };
+      if (est) nr.est = true;
+      if (!rec) { db.fuel.push(nr); added++; }
+      else if (JSON.stringify(rec) !== JSON.stringify(nr)) { db.fuel = db.fuel.map(function (x) { return x === rec ? nr : x; }); changed++; }
+    });
+    return { ok: true, added: added, changed: changed, skipped: skipped };
+  }
+  function fillFinCats() {
+    var fd = finData(), sel = $('sFinCat'), cur = finFuelCat(fd);
+    sel.replaceChildren();
+    var o = document.createElement('option'); o.value = ''; o.textContent = '— не брати —'; sel.appendChild(o);
+    finCategories(fd).forEach(function (c) {
+      var x = document.createElement('option'); x.value = String(c.id); x.textContent = c.title; sel.appendChild(x);
+    });
+    sel.value = cur == null ? '' : String(cur);
+    var res = lastFin;
+    var t = !fd ? 'Сторінка фінансів у цьому браузері ще не має даних, тож брати нема звідки.'
+      : cur == null ? 'Вибери категорію, в яку записуєш пальне.'
+      : res && res.ok ? 'Підтягнуто: нових ' + res.added + ', оновлено ' + res.changed + (res.skipped ? ', без одометра в коментарі ' + res.skipped : '') + '.'
+      : '';
+    alertMsg('finMsg', t, !fd || cur == null);
+  }
+  var lastFin = null;
+  function runFinance() {
+    lastFin = syncFromFinance();
+    // лише в пам'ять: це не правка користувача, тож не позначаємо як новішу версію для Drive
+    if (lastFin.ok && (lastFin.added || lastFin.changed)) persist();
+  }
+
+  // ---------- малювання ----------
+  function render() {
+    var has = !!db && !!(db.fuel.length || db.service.length || db._started);
+    $('start').hidden = has; $('app').hidden = !has; $('addFuelBtn').hidden = !has;
+    if (!has) return;
+    var rows = fuelRows(), months = byMonth(rows);
+    renderSummary(rows, months); renderFuel(rows); renderRem(); renderSvc(); fillTripDefaults(rows, false); fillFinCats();
+  }
+
+  function renderSummary(rows, months) {
+    var odo = currentOdo();
+    $('kOdo').textContent = odo ? nf(odo) + ' км' : '—';
+    var lastF = rows[rows.length - 1];
+    $('kOdoS').textContent = db.settings.odo && db.settings.odo === odo ? 'введено вручну' : lastF ? 'остання заправка ' + fdate(lastF.date) : '';
+
+    var oil = db.reminders.filter(function (r) { return r.oil; })[0] || db.reminders[0];
+    var st = oil ? remState(oil, odo) : null;
+    if (st && st.last && odo) {
+      var cls = remClass(st.left, oil.interval);
+      $('kOil').parentNode.querySelector('.l').textContent = oil.oil ? 'До заміни мастила' : oil.title;
+      $('kOil').textContent = (st.left < 0 ? 'прострочено ' + nf(-st.left) : nf(st.left)) + ' км';
+      $('kOil').className = 'v ' + cls;
+      $('kOilS').textContent = 'заміна на ' + nf(st.next) + ' км (остання ' + nf(st.last.odo) + (st.last.src ? ', ' + st.last.src : '') + ')';
+      $('kOilBar').style.width = (st.done * 100).toFixed(0) + '%';
+      $('kOilBar').style.background = cls === 'bad' ? 'var(--neg)' : cls === 'warn' ? 'var(--warn)' : 'var(--bar)';
+    } else { $('kOil').textContent = '—'; $('kOil').className = 'v'; $('kOilS').textContent = 'додай заміну мастила'; $('kOilBar').style.width = '0'; }
+
+    var avg = avgCons(rows);
+    $('kCons').textContent = avg ? nf(avg, 1) + ' л/100' : '—';
+    var tl = 0, td = 0; rows.forEach(function (r, i) { if (i) { tl += r.liters; td += r.dist; } });
+    $('kConsS').textContent = td ? nf(tl, 0) + ' л на ' + nf(td) + ' км' : '';
+
+    var y = String(new Date().getFullYear());
+    var ys = 0, yd = 0, yfree = 0;
+    rows.forEach(function (r, i) { if (i && r.date.slice(0, 4) === y) { ys += r.total; yd += r.dist; if (!r.total) yfree += r.liters; } });
+    $('kYear').textContent = money(ys);
+    $('kYearS').textContent = (yd ? nf(ys / yd, 2) + ' грн/км' : y + ' рік') + (yfree ? ' · ' + nf(yfree) + ' л безкоштовно' : '');
+
+    var rs = 0, rn = 0, rall = 0;
+    db.service.forEach(function (s) { if (s.cost) { rall += s.cost; if ((s.date || '').slice(0, 4) === y) { rs += s.cost; rn++; } } });
+    $('kRep').textContent = money(rs);
+    $('kRepS').textContent = rn ? rn + ' ' + (rn === 1 ? 'запис' : rn < 5 ? 'записи' : 'записів') + (rall > rs ? ' · усього ' + money(rall) : '')
+                                : rall ? 'усього ' + money(rall) : 'вкажи вартість у записах';
+
+    // що скоро треба зробити (крім першого, він уже в картці вище)
+    var due = db.reminders.filter(function (r) { return r !== oil; }).map(function (r) { return { r: r, s: remState(r, odo) }; })
+      .filter(function (x) { return x.s.left != null && x.s.left < Math.max(2000, x.r.interval * 0.1); })
+      .sort(function (a, b) { return a.s.left - b.s.left; });
+    $('dueCard').hidden = !due.length;
+    $('dueList').innerHTML = due.map(function (x) { return remHtml(x.r, x.s); }).join('');
+    bindRemClicks($('dueList'));
+
+    var last = months.slice(-12);
+    drawChart('chMoney', last, 'sum'); drawChart('chKm', last, 'dist');
+
+    var h = '<tr><th>Місяць</th><th>Сума, грн</th><th>Літри</th><th>Км</th><th>л/100</th><th>грн/км</th></tr>';
+    months.slice().reverse().forEach(function (m) {
+      var p = m.key.split('-');
+      h += '<tr><td>' + MONTHS[+p[1] - 1] + ' ' + p[0] + '</td><td>' + nf(m.sum) + '</td><td>' + nf(m.liters, 1) +
+           (m.free ? ' <span class="muted" title="безкоштовне пальне">(' + nf(m.free) + ')</span>' : '') + '</td><td>' + nf(m.dist) +
+           '</td><td>' + nf(m.l100, 1) + '</td><td>' + nf(m.perKm, 2) + '</td></tr>';
+    });
+    $('tMonths').innerHTML = h;
+
+    var svc = db.service.slice().sort(svcSort).slice(0, 4);
+    $('lastSvc').innerHTML = svc.length ? svc.map(svcHtml).join('') : '<div class="muted">Поки порожньо</div>';
+    bindSvcClicks($('lastSvc'));
+  }
+
+  function drawChart(id, months, field) {
+    var max = 0; months.forEach(function (m) { if (m[field] > max) max = m[field]; });
+    $(id).innerHTML = months.length ? months.map(function (m) {
+      var p = m.key.split('-'), v = m[field];
+      return '<div class="col"><div class="val">' + (v >= 1000 ? nf(v / 1000, 1) + 'k' : nf(v)) + '</div>' +
+             '<div class="b" style="height:' + (max ? (v / max * 100) : 0).toFixed(1) + '%"></div>' +
+             '<div class="lab">' + MSHORT[+p[1] - 1] + '</div></div>';
+    }).join('') : '<div class="muted">Немає даних</div>';
+  }
+
+  function renderFuel(rows) {
+    var h = '<tr><th>Дата</th><th>Одометр</th><th>Ціна</th><th>Літри</th><th>Сума</th><th>Км</th><th>л/100</th><th>грн/км</th><th>Нотатка</th></tr>';
+    rows.slice().reverse().forEach(function (r) {
+      var free = !r.total && r.liters;
+      h += '<tr class="row" data-id="' + esc(r.id) + '"><td>' + fdate(r.date) + '</td><td>' + nf(r.odo) + '</td><td>' +
+           (free ? '<span class="ok">безкошт.</span>' : (r.est ? '≈' : '') + nf(r.price, 2)) + '</td><td>' + (r.est ? '≈' : '') + nf(r.liters, 2) + '</td><td>' + nf(r.total) +
+           '</td><td>' + nf(r.dist) + '</td><td>' + nf(r.l100, 1) + '</td><td>' + nf(r.perKm, 2) + '</td><td class="note">' +
+           (r.fin ? '<span class="tag">з фінансів</span> ' : '') + esc(r.fin ? '' : r.note) + '</td></tr>';
+    });
+    $('tFuel').innerHTML = h;
+    Array.prototype.forEach.call($('tFuel').querySelectorAll('tr.row'), function (tr) {
+      tr.addEventListener('click', function () { openFuel(tr.getAttribute('data-id')); });
+    });
+  }
+
+  // ---------- нагадування ----------
+  function checkOdo() { return +$('chkOdo').value || currentOdo(); }
+  function remHtml(r, s) {
+    var cls = remClass(s.left, r.interval), meta = 'кожні ' + nf(r.interval) + ' км';
+    if (s.last) meta += ' · востаннє ' + nf(s.last.odo) + (s.last.src ? ' (' + s.last.src + ')' : '') + ' · наступне на ' + nf(s.next);
+    else meta += ' · ще не робилось: вкажи «Останній раз»';
+    return '<div class="rem" data-id="' + esc(r.id) + '"><div class="t">' + esc(r.title) + '</div>' +
+           '<div class="left ' + cls + '">' + (s.left == null ? '—' : s.left < 0 ? 'прострочено ' + nf(-s.left) + ' км' : 'ще ' + nf(s.left) + ' км') + '</div>' +
+           '<div class="m">' + meta + '</div><div><button class="mini" data-done>✓ Зроблено</button></div>' +
+           (s.last ? '<div class="track"><div class="fill" style="width:' + (s.done * 100).toFixed(0) + '%;background:' +
+             (cls === 'bad' ? 'var(--neg)' : cls === 'warn' ? 'var(--warn)' : 'var(--bar)') + '"></div></div>' : '') + '</div>';
+  }
+  function renderRem() {
+    var odo = checkOdo();
+    if (!$('chkOdo').value && document.activeElement !== $('chkOdo')) $('chkOdo').placeholder = odo ? String(odo) : '';
+    var list = db.reminders.map(function (r) { return { r: r, s: remState(r, odo) }; })
+      .sort(function (a, b) { return (a.s.left == null ? 1e12 : a.s.left) - (b.s.left == null ? 1e12 : b.s.left); });
+    $('remList').innerHTML = list.length ? list.map(function (x) { return remHtml(x.r, x.s); }).join('') : '<div class="muted">Поки порожньо</div>';
+    bindRemClicks($('remList'));
+    var cur = currentOdo(), typed = +$('chkOdo').value;
+    $('chkHint').textContent = typed && cur && typed !== cur
+      ? 'Показано для ' + nf(typed) + ' км (збережений одометр ' + nf(cur) + ' км).'
+      : 'Введи кілометри, щоб побачити, що вже пора робити. Одометр сам оновлюється після кожної заправки.';
+  }
+  function bindRemClicks(el) {
+    Array.prototype.forEach.call(el.querySelectorAll('.rem'), function (d) {
+      var id = d.getAttribute('data-id');
+      d.querySelector('.t').addEventListener('click', function () { openRem(id); });
+      d.querySelector('[data-done]').addEventListener('click', function () {
+        var r = db.reminders.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+        openSvc(null, { kind: r.oil ? 'oil' : 'repair', title: r.title, odo: +$('chkOdo').value || currentOdo() });
+      });
+    });
+  }
+  $('chkOdo').addEventListener('input', renderRem);
+  $('chkSave').addEventListener('click', function () {
+    var v = +$('chkOdo').value;
+    if (!v) { $('chkOdo').focus(); return; }
+    if (currentOdo() && v < currentOdo() && !confirm('Це менше, ніж уже записаний одометр (' + nf(currentOdo()) + '). Все одно зберегти?')) return;
+    db.settings.odo = v; $('chkOdo').value = ''; save(); render();
+  });
+  var editRem = null;
+  function openRem(id) {
+    var r = id ? db.reminders.filter(function (x) { return x.id === id; })[0] : null;
+    editRem = r ? r.id : null;
+    $('dRemT').textContent = r ? 'Нагадування' : 'Нове нагадування';
+    $('reTitle').value = r ? r.title : ''; $('reInt').value = r ? r.interval : '';
+    $('reLast').value = r && r.lastOdo ? r.lastOdo : ''; $('reMatch').value = r ? r.match : '';
+    var auto = r ? remLast({ match: r.match, oil: r.oil }) : null;
+    $('reLast').placeholder = auto ? 'з записів: ' + auto.odo : 'необов\'язково';
+    $('reErr').textContent = ''; $('reDel').hidden = !r;
+    $('dRem').showModal();
+  }
+  $('addRem').addEventListener('click', function () { openRem(null); });
+  $('reCancel').addEventListener('click', function () { $('dRem').close(); });
+  $('reDel').addEventListener('click', function () {
+    if (!confirm('Видалити це нагадування?')) return;
+    db.reminders = db.reminders.filter(function (x) { return x.id !== editRem; }); save(); $('dRem').close(); render();
+  });
+  $('fRem').addEventListener('submit', function (e) {
+    var title = $('reTitle').value.trim(), iv = +$('reInt').value;
+    if (!title || !(iv > 0)) { e.preventDefault(); $('reErr').textContent = 'Вкажи назву й інтервал у км'; return; }
+    var old = editRem ? db.reminders.filter(function (x) { return x.id === editRem; })[0] : null;
+    var rec = { id: editRem || uid(), title: title, interval: iv, lastOdo: +$('reLast').value || null,
+                match: $('reMatch').value.trim(), oil: old ? old.oil : false };
+    if (old) db.reminders = db.reminders.map(function (x) { return x === old ? rec : x; }); else db.reminders.push(rec);
+    save(); render();
+  });
+
+  function svcSort(a, b) { return (b.odo || 0) - (a.odo || 0) || (b.date > a.date ? 1 : -1); }
+  function svcHtml(s) {
+    var meta = [];
+    if (s.odo) meta.push(nf(s.odo) + ' км'); if (s.date) meta.push(fdate(s.date)); if (s.cost) meta.push(money(s.cost));
+    return '<div class="svc" data-id="' + esc(s.id) + '"><div class="t"><span>' + esc(s.title) + '</span><span class="tag">' +
+           (s.kind === 'oil' ? 'мастило' : 'ремонт') + '</span></div><div class="m">' + meta.join(' · ') + '</div>' +
+           (s.note ? '<div class="n">' + esc(s.note) + '</div>' : '') + '</div>';
+  }
+  function renderSvc() {
+    var list = db.service.slice().sort(svcSort);
+    $('svcList').innerHTML = list.length ? list.map(svcHtml).join('') : '<div class="muted">Поки порожньо</div>';
+    bindSvcClicks($('svcList'));
+  }
+  function bindSvcClicks(el) {
+    Array.prototype.forEach.call(el.querySelectorAll('.svc'), function (d) {
+      d.addEventListener('click', function () { openSvc(d.getAttribute('data-id')); });
+    });
+  }
+
+  // ---------- калькулятор поїздки ----------
+  var tripTouched = false;
+  function fillTripDefaults(rows, force) {
+    if (tripTouched && !force) { calcTrip(); return; }
+    var p = lastPrice(rows); if (p && (force || !$('tPrice').value)) $('tPrice').value = p;
+    calcTrip();
+  }
+  function calcTrip() {
+    var d = +$('tDist').value, c = +$('tCons').value, p = +$('tPrice').value, n = Math.max(1, +$('tPeople').value || 1);
+    var L = d * c / 100, S = L * p;
+    $('rL').textContent = d && c ? nf(L, 1) + ' л' : '—';
+    $('rSum').textContent = d && c && p ? nf(S, 2) + ' грн' : '—';
+    $('rKm').textContent = d && c && p ? nf(S / d, 2) + ' грн' : '—';
+    $('rPer').textContent = d && c && p ? nf(S / n, 2) + ' грн' : '—';
+  }
+  ['tDist', 'tCons', 'tPrice', 'tPeople'].forEach(function (id) {
+    $(id).addEventListener('input', function () { tripTouched = true; calcTrip(); });
+  });
+  $('tUseLast').addEventListener('click', function () { var p = lastPrice(fuelRows()); if (p) { $('tPrice').value = p; calcTrip(); } });
+  $('tUseAvg').addEventListener('click', function () { var a = avgCons(fuelRows()); if (a) { $('tCons').value = a.toFixed(1); calcTrip(); } });
+
+  // ---------- вкладки ----------
+  function showTab(t) {
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (x) { x.classList.toggle('on', x.getAttribute('data-tab') === t); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-pane]'), function (p) { p.hidden = p.getAttribute('data-pane') !== t; });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) {
+    b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); });
+  });
+  $('kOdo').parentNode.style.cursor = 'pointer';
+  $('kOdo').parentNode.addEventListener('click', function () { showTab('rem'); $('chkOdo').focus(); });
+
+  // ---------- форма заправки ----------
+  var editFuel = null;
+  function openFuel(id) {
+    var f = id ? db.fuel.filter(function (x) { return x.id === id; })[0] : null;
+    editFuel = f ? f.id : null;
+    $('dFuelT').textContent = f ? (f.fin ? 'Заправка зі сторінки фінансів' : 'Заправка') : 'Нова заправка';
+    $('fuDate').value = f ? f.date : todayStr();
+    $('fuOdo').value = f ? f.odo : '';
+    $('fuOdo').placeholder = currentOdo() ? 'було ' + currentOdo() : '';
+    $('fuLit').value = f ? f.liters : '';
+    $('fuPrice').value = f ? (f.price || 0) : (lastPrice(fuelRows()) || '');
+    $('fuPrice').disabled = !!(f && f.fin);
+    $('fuNote').value = f ? f.note : '';
+    $('fuErr').textContent = f && f.fin ? 'Сума ' + nf(fuelSum(f), 2) + ' грн береться з фінансів. Виправ літри, і ціна перерахується.' : '';
+    $('fuDel').hidden = !f;
+    $('dFuel').showModal();
+  }
+  $('addFuelBtn').addEventListener('click', function () { openFuel(null); });
+  $('addFuel2').addEventListener('click', function () { openFuel(null); });
+  $('fuCancel').addEventListener('click', function () { $('dFuel').close(); });
+  $('fuDel').addEventListener('click', function () {
+    var f = db.fuel.filter(function (x) { return x.id === editFuel; })[0];
+    if (!f || !confirm(f.fin ? 'Видалити цю заправку? Вона більше не підтягуватиметься з фінансів.' : 'Видалити цю заправку?')) return;
+    if (f.fin) db.finIgnored.push(f.fin);
+    db.fuel = db.fuel.filter(function (x) { return x !== f; }); save(); $('dFuel').close(); render();
+  });
+  $('fFuel').addEventListener('submit', function (e) {
+    var date = $('fuDate').value, odo = +$('fuOdo').value, lit = +$('fuLit').value, pr = +$('fuPrice').value || 0;
+    if (!date || !odo || odo < 0) { e.preventDefault(); $('fuErr').textContent = 'Вкажи дату й одометр'; return; }
+    if (lit < 0 || pr < 0) { e.preventDefault(); $('fuErr').textContent = 'Літри й ціна не можуть бути від\'ємні'; return; }
+    var old = editFuel ? db.fuel.filter(function (x) { return x.id === editFuel; })[0] : null;
+    var rec = { id: editFuel || uid(), date: date, odo: odo, liters: lit, price: pr, note: $('fuNote').value.trim() };
+    if (old && old.fin) {
+      rec.fin = old.fin; rec.sum = fuelSum(old); rec.edited = true;
+      rec.price = lit ? Math.round(rec.sum / lit * 100) / 100 : 0;
+    }
+    if (old) db.fuel = db.fuel.map(function (x) { return x === old ? rec : x; }); else db.fuel.push(rec);
+    save(); render();
+  });
+
+  // ---------- форма обслуговування ----------
+  var editSvc = null;
+  function openSvc(id, preset) {
+    var s = id ? db.service.filter(function (x) { return x.id === id; })[0] : null;
+    preset = preset || {};
+    editSvc = s ? s.id : null;
+    $('dSvcT').textContent = s ? 'Запис' : 'Новий запис';
+    $('svKind').value = s ? s.kind : (preset.kind || 'repair');
+    $('svTitle').value = s ? s.title : (preset.title || '');
+    $('svOdo').value = s ? (s.odo || '') : (preset.odo || currentOdo() || '');
+    $('svDate').value = s ? s.date : todayStr();
+    $('svCost').value = s && s.cost ? s.cost : '';
+    $('svNote').value = s ? s.note : '';
+    $('svErr').textContent = ''; $('svDel').hidden = !s;
+    $('dSvc').showModal();
+  }
+  $('addSvc').addEventListener('click', function () { openSvc(null); });
+  $('svCancel').addEventListener('click', function () { $('dSvc').close(); });
+  $('svDel').addEventListener('click', function () {
+    if (!confirm('Видалити цей запис?')) return;
+    db.service = db.service.filter(function (x) { return x.id !== editSvc; }); save(); $('dSvc').close(); render();
+  });
+  $('fSvc').addEventListener('submit', function (e) {
+    var title = $('svTitle').value.trim();
+    if (!title) { e.preventDefault(); $('svErr').textContent = 'Напиши, що зроблено'; return; }
+    var rec = { id: editSvc || uid(), kind: $('svKind').value, title: title, odo: +$('svOdo').value || null,
+                date: $('svDate').value, cost: +$('svCost').value || null, note: $('svNote').value.trim() };
+    if (editSvc) db.service = db.service.map(function (x) { return x.id === editSvc ? rec : x; }); else db.service.push(rec);
+    save(); render();
+  });
+
+  // ---------- налаштування ----------
+  $('sFinCat').addEventListener('change', function () {
+    var v = this.value;
+    db.settings.finCat = v === '' ? null : (isNaN(+v) ? v : +v);
+    runFinance(); save(); render();
+  });
+
+  // ---------- бекап ----------
+  $('exportJson').addEventListener('click', function () {
+    var out = JSON.parse(JSON.stringify(db)); delete out._started;
+    out.exported = new Date().toISOString();
+    var blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'car_data.json';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  });
+  $('startEmpty').addEventListener('click', function () { db = emptyDb(); db._started = true; runFinance(); save(); render(); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-open-file]'), function (b) {
+    b.addEventListener('click', function () { $('file').value = ''; $('file').click(); });
+  });
+  function alertMsg(id, text, bad) { var el = $(id); el.textContent = text; el.className = 'msg ' + (bad ? 'err' : 'okm'); }
+  $('file').addEventListener('change', function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    var target = $('app').hidden ? 'startMsg' : 'dataMsg';
+    var isJson = /\.json$/i.test(f.name) || f.type === 'application/json';
+    var p = isJson ? f.text().then(function (t) { return normalize(JSON.parse(t)); }) : f.arrayBuffer().then(parseXlsx);
+    p.then(function (nd) {
+      if (!nd.fuel.length && !nd.service.length) throw new Error('у файлі не знайшлося ні заправок, ні ремонтів');
+      if (db && (db.fuel.length || db.service.length) &&
+          !confirm('Замінити поточні записи (' + db.fuel.length + ' заправок, ' + db.service.length + ' робіт) даними з файлу?')) return;
+      if (db && !isJson) { nd.settings = db.settings; nd.reminders = db.reminders; nd.finIgnored = db.finIgnored; }
+      db = nd; runFinance(); save(); render();
+      alertMsg('dataMsg', 'Завантажено: ' + db.fuel.length + ' заправок, ' + db.service.length + ' записів обслуговування.');
+    }).catch(function (e) { alertMsg(target, 'Не вдалося прочитати файл: ' + e.message, true); });
+  });
+
+  // ---------- Google Drive ----------
+  // Вхід спільний зі сторінкою фінансів: той самий токен у пам'яті браузера. Google знає лише адресу
+  // сторінки фінансів, тож вхід іде через неї, і вона повертає сюди (money_drive_back).
+  var Drive = (function () {
+    var cfg = window.APP_CONFIG || {};
+    var FILE = 'car_data.json', SCOPE = 'https://www.googleapis.com/auth/drive.file';
+    var K = { tok: 'money_drive_token', exp: 'money_drive_token_exp', linked: 'money_drive_linked', state: 'money_drive_state',
+              auto: 'money_drive_auto_ts', back: 'money_drive_back', id: 'car_drive_file_id', sync: 'car_drive_synced' };
+    var API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files';
+    var busy = false, again = false, timer = null, lastOk = '';
+    function ls(k, v) {
+      try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {}
+      return null;
+    }
+    function enabled() { return !!cfg.GDRIVE_CLIENT_ID && /^https?:$/.test(location.protocol); }
+    function token() { var t = ls(K.tok), e = +(ls(K.exp) || 0); return t && Date.now() < e - 60000 ? t : null; }
+    function badge(t) { $('driveBtn').textContent = '☁️ ' + t; }
+    function msg(t, bad) { alertMsg('gMsg', t || '', bad); }
+    function rootUrl() { return location.origin + location.pathname.replace(/car_noties\/(index\.html)?$/, ''); }
+    function login(silent) {
+      var st = Math.random().toString(36).slice(2);
+      ls(K.state, st); ls(K.back, location.href.split('#')[0]);
+      if (silent) ls(K.auto, String(Date.now()));
+      location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+        client_id: cfg.GDRIVE_CLIENT_ID, redirect_uri: rootUrl(), response_type: 'token', scope: SCOPE,
+        include_granted_scopes: 'true', state: st, prompt: silent ? 'none' : 'select_account'
+      }));
+    }
+    function canAutoLogin() {
+      return ls(K.linked) && Date.now() - +(ls(K.auto) || 0) > 120000 && navigator.onLine && !document.querySelector('dialog[open]');
+    }
+    function call(url, opt) {
+      var t = token(); if (!t) return Promise.reject({ auth: true });
+      opt = opt || {}; opt.headers = Object.assign({ Authorization: 'Bearer ' + t }, opt.headers || {});
+      return fetch(url, opt).then(function (r) {
+        if (r.status === 401) { ls(K.tok, null); throw { auth: true }; }
+        if (!r.ok) return r.text().then(function (x) { throw new Error('Drive ' + r.status + ': ' + x.slice(0, 150)); });
+        return r;
+      });
+    }
+    function findFile() {
+      var id = ls(K.id);
+      if (id) return call(API + '/' + id + '?fields=id,trashed').then(function (r) { return r.json(); })
+        .then(function (f) { if (f.trashed) throw 0; return f.id; })
+        .catch(function (e) { if (e && e.auth) throw e; ls(K.id, null); return findFile(); });
+      var q = encodeURIComponent("name='" + FILE + "' and trashed=false");
+      return call(API + '?spaces=drive&orderBy=modifiedTime desc&fields=files(id)&q=' + q).then(function (r) { return r.json(); })
+        .then(function (j) { var f = j.files && j.files[0]; if (f) ls(K.id, f.id); return f ? f.id : null; });
+    }
+    function readRemote(id) { return id ? call(API + '/' + id + '?alt=media').then(function (r) { return r.json(); }) : Promise.resolve(null); }
+    function writeRemote(id, data) {
+      var body = JSON.stringify(data);
+      if (id) return call(UP + '/' + id + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: body });
+      var b = 'car' + Date.now(), meta = { name: FILE, mimeType: 'application/json' };
+      var multi = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) +
+                  '\r\n--' + b + '\r\nContent-Type: application/json\r\n\r\n' + body + '\r\n--' + b + '--';
+      return call(UP + '?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: multi })
+        .then(function (r) { return r.json(); }).then(function (f) { ls(K.id, f.id); });
+    }
+    function localDump() {
+      if (!db || !(db.fuel.length || db.service.length)) return null;
+      var o = JSON.parse(JSON.stringify(db)); delete o._started; return o;
+    }
+    function hideConflict() { $('banner').hidden = true; }
+    function showConflict(remote) {
+      $('bannerText').textContent = 'Дані авто змінено і тут, і в Google Drive (' +
+        new Date(remote.updated).toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' }) + '). Яку версію залишити?';
+      var box = $('bannerBtns'); box.replaceChildren();
+      var a = document.createElement('button'); a.textContent = 'Цю'; a.className = 'primary';
+      a.addEventListener('click', function () { hideConflict(); sync('push'); });
+      var b = document.createElement('button'); b.textContent = 'З Drive';
+      b.addEventListener('click', function () { hideConflict(); sync('pull'); });
+      box.appendChild(a); box.appendChild(b); $('banner').hidden = false;
+    }
+    function sync(force) {
+      if (!enabled()) return;
+      if (busy) { again = true; return; }
+      if (!navigator.onLine) { badge('офлайн'); return; }
+      if (!token()) {
+        if (canAutoLogin()) { badge('вхід…'); login(true); } else badge(ls(K.linked) ? 'Увійти' : 'Drive');
+        setButtons(); return;
+      }
+      busy = true; badge('…');
+      var fid, local = localDump(), synced = ls(K.sync) || '';
+      findFile().then(function (id) { fid = id; return readRemote(id); }).then(function (remote) {
+        var lst = local && local.updated || '', rst = remote && remote.updated || '';
+        var localNew = !!local && lst > synced, remoteNew = !!remote && rst > synced;
+        if (force === 'pull' || (remote && !local) || (remote && rst !== lst && remoteNew && !localNew)) {
+          if (!remote) throw new Error('У Drive ще немає car_data.json.');
+          db = normalize(remote); runFinance(); persist(); render();
+          ls(K.sync, rst); return 'взято';
+        }
+        if (!local) return 'порожньо';
+        if (remote && rst === lst) { ls(K.sync, lst); return 'ok'; }
+        if (force !== 'push' && localNew && remoteNew) { showConflict(remote); return 'conflict'; }
+        return writeRemote(fid, local).then(function () { ls(K.sync, lst); return 'записано'; });
+      }).then(function (res) {
+        if (res === 'conflict') { badge('⚠️ конфлікт'); return; }
+        lastOk = new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+        badge('✓ ' + lastOk);
+        msg(res === 'взято' ? 'Взято з Drive о ' + lastOk + '.' : 'Синхронізовано о ' + lastOk + '.');
+      }).catch(function (e) {
+        if (e && e.auth) { busy = false; return sync(force); }
+        badge('⚠️'); msg('Помилка Drive: ' + (e && e.message || e) + '. Спробую пізніше.', true);
+      }).then(function () { busy = false; setButtons(); if (again) { again = false; sync(); } });
+    }
+    function setButtons() {
+      var on = !!token();
+      $('gIn').hidden = on; $('gPush').hidden = !on; $('gPull').hidden = !on;
+      if (!on && !$('gMsg').textContent) msg(ls(K.linked) ? 'Сесія Google закінчилась: натисни «Увійти».' : 'Увійди в Google, щоб дані авто зберігались у Drive.');
+    }
+    return {
+      enabled: enabled,
+      start: function () {
+        if (!enabled()) return;
+        $('driveBtn').hidden = false;
+        $('driveBtn').addEventListener('click', function () { if (!token()) login(false); else { showTab('data'); sync(); } });
+        $('gIn').addEventListener('click', function () { login(false); });
+        $('gPush').addEventListener('click', function () { hideConflict(); sync('push'); });
+        $('gPull').addEventListener('click', function () { hideConflict(); sync('pull'); });
+        window.addEventListener('online', function () { sync(); });
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) { runFinanceAndRender(); sync(); } });
+        sync();
+      },
+      changed: function () { if (!enabled()) return; clearTimeout(timer); timer = setTimeout(function () { sync(); }, 800); }
+    };
+  })();
+
+  function runFinanceAndRender() { if (!db) return; var before = JSON.stringify(db.fuel); runFinance(); if (JSON.stringify(db.fuel) !== before) render(); }
+
+  // ---------- читання .xlsx без сторонніх бібліотек ----------
+  function u16(b, o) { return b[o] | (b[o + 1] << 8); }
+  function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16)) + b[o + 3] * 16777216; }
+  function unzip(buf) {
+    var b = new Uint8Array(buf), eocd = -1;
+    for (var i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (u32(b, i) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('це не .xlsx');
+    var n = u16(b, eocd + 10), off = u32(b, eocd + 16), files = {}, dec = new TextDecoder();
+    for (var k = 0; k < n; k++) {
+      var method = u16(b, off + 10), csize = u32(b, off + 20), nl = u16(b, off + 28), el = u16(b, off + 30), cl = u16(b, off + 32), lo = u32(b, off + 42);
+      var name = dec.decode(b.subarray(off + 46, off + 46 + nl));
+      var start = lo + 30 + u16(b, lo + 26) + u16(b, lo + 28);
+      files[name] = { method: method, data: b.subarray(start, start + csize) };
+      off += 46 + nl + el + cl;
+    }
+    return files;
+  }
+  function readEntry(files, name) {
+    var e = files[name]; if (!e) return Promise.resolve(null);
+    if (e.method === 0) return Promise.resolve(new TextDecoder().decode(e.data));
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('браузер застарий, онови його'));
+    var s = new Blob([e.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Response(s).text();
+  }
+  function xml(t) { return new DOMParser().parseFromString(t, 'application/xml'); }
+  function tags(node, name) { return Array.prototype.slice.call(node.getElementsByTagNameNS('*', name)); }
+  function serialToDate(v) {
+    var d = new Date(Math.round((v - 25569) * 86400000));
+    return d.toISOString().slice(0, 10);
+  }
+  function parseDateLoose(v) {
+    if (typeof v === 'number') return v > 20000 && v < 80000 ? serialToDate(v) : '';
+    var s = String(v || '').trim(), m;
+    if ((m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/))) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+    if ((m = s.match(/^(\d{1,2})\.(\d{2})(\d{4})$/))) return m[3] + '-' + m[2] + '-' + ('0' + m[1]).slice(-2); // «05.052026»
+    if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return m[0];
+    return '';
+  }
+  function parseXlsx(buf) {
+    var files = unzip(buf);
+    return Promise.all([readEntry(files, 'xl/workbook.xml'), readEntry(files, 'xl/_rels/workbook.xml.rels'), readEntry(files, 'xl/sharedStrings.xml')])
+      .then(function (r) {
+        if (!r[0]) throw new Error('у файлі немає аркушів');
+        var wb = xml(r[0]), rels = xml(r[1] || '<x/>'), ss = [];
+        if (r[2]) tags(xml(r[2]), 'si').forEach(function (si) { ss.push(tags(si, 't').map(function (t) { return t.textContent; }).join('')); });
+        var relMap = {}; tags(rels, 'Relationship').forEach(function (x) { relMap[x.getAttribute('Id')] = x.getAttribute('Target'); });
+        var sheets = tags(wb, 'sheet').map(function (s) {
+          var rid = s.getAttribute('r:id') || s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+          var t = relMap[rid] || ''; t = t.replace(/^\/?xl\//, ''); return { name: s.getAttribute('name'), path: 'xl/' + t };
+        });
+        return Promise.all(sheets.map(function (s) { return readEntry(files, s.path); })).then(function (texts) {
+          var out = {};
+          sheets.forEach(function (s, i) { if (texts[i]) out[s.name.toLowerCase().replace(/c/g, 'с').trim()] = gridOf(xml(texts[i]), ss); });
+          return buildFromSheets(out);
+        });
+      });
+  }
+  function gridOf(doc, ss) {
+    var g = {};
+    tags(doc, 'c').forEach(function (c) {
+      var ref = c.getAttribute('r'), t = c.getAttribute('t'), vEl = tags(c, 'v')[0], val;
+      if (t === 'inlineStr') val = tags(c, 't').map(function (x) { return x.textContent; }).join('');
+      else if (!vEl) return;
+      else if (t === 's') val = ss[+vEl.textContent];
+      else if (t === 'str' || t === 'e') val = vEl.textContent;
+      else if (t === 'b') val = vEl.textContent === '1';
+      else val = +vEl.textContent;
+      var m = ref.match(/^([A-Z]+)(\d+)$/); if (!m) return;
+      (g[+m[2]] = g[+m[2]] || {})[m[1]] = val;
+    });
+    return g;
+  }
+  function findSheet(sheets, word) { for (var k in sheets) if (k.indexOf(word) >= 0) return sheets[k]; return null; }
+  function findHeader(g, word) {
+    for (var r in g) for (var col in g[r]) if (typeof g[r][col] === 'string' && g[r][col].toLowerCase().indexOf(word) === 0) return { row: +r, col: col };
+    return null;
+  }
+  function buildFromSheets(sheets) {
+    var d = emptyDb();
+    var fs = findSheet(sheets, 'заправ');
+    if (fs) {
+      Object.keys(fs).map(Number).sort(function (a, b) { return a - b; }).forEach(function (r) {
+        if (r < 2) return;
+        var row = fs[r], date = parseDateLoose(row.A), odo = +row.B;
+        if (!date || !odo) return;
+        d.fuel.push({ id: uid(), date: date, odo: odo, liters: +row.D || 0, price: +row.C || 0, note: '' });
+      });
+    }
+    [['мастил', 'oil'], ['ремонт', 'repair']].forEach(function (pair) {
+      var g = findSheet(sheets, pair[0]); if (!g) return;
+      var h = findHeader(g, 'найменування'); if (!h) return;
+      var cols = {}; for (var c in g[h.row]) {
+        var t = String(g[h.row][c]).toLowerCase();
+        if (t.indexOf('кілом') === 0) cols.odo = c; else if (t.indexOf('дата') === 0) cols.date = c;
+        else if (t.indexOf('нотат') === 0) cols.note = c; else if (t.indexOf('варт') === 0 || t.indexOf('ціна') === 0 || t.indexOf('сума') === 0) cols.cost = c;
+      }
+      Object.keys(g).map(Number).sort(function (a, b) { return a - b; }).forEach(function (r) {
+        if (r <= h.row) return;
+        var row = g[r], title = row[h.col]; if (!title || typeof title !== 'string') return;
+        d.service.push({ id: uid(), kind: pair[1], title: title.trim(), odo: cols.odo && +row[cols.odo] || null,
+          date: cols.date ? parseDateLoose(row[cols.date]) : '', cost: cols.cost && +row[cols.cost] || null,
+          note: cols.note && row[cols.note] ? String(row[cols.note]).trim() : '' });
+      });
+    });
+    return d;
+  }
+
+  // ---------- старт ----------
+  var saved = load();
+  if (saved) { db = normalize(saved); if (saved._started) db._started = true; runFinance(); }
+  render();
+  Drive.start();
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {}); });
+  }
+})();
+</script>
+</body>
+</html>
