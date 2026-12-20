@@ -1,0 +1,47 @@
+# ── Це публічна папка для GitHub Pages. Тут лише сторінка. ──
+# Базу, бекапи, токени і ключі НІКОЛИ не викладати.
+
+# База і бекапи
+money_data*.js
+money_data*.json
+money_import*.json
+*.mmbackup
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+*.zip
+backup*/
+бекап*/
+
+# Токени, ключі, паролі
+.env
+.env.*
+*.env
+*token*
+*Token*
+*secret*
+*credentials*
+client_secret*.json
+key.json
+*.key
+*.pem
+*.p12
+
+# Будь-які JSON, крім маніфесту (він .webmanifest, тож не потрапляє сюди)
+*.json
+
+# Архів, бот, службове
+архів/
+archive/
+tg/
+бот_для_заливки/
+.tgcloud/
+node_modules/
+.claude/
+
+# Системне сміття
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*
