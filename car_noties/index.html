@@ -249,7 +249,7 @@
         <h2>Заправки зі сторінки фінансів</h2>
         <div class="f"><label for="sFinCat">Категорія витрат на пальне</label><select id="sFinCat"></select></div>
         <p class="muted" style="font-size:13px;margin:0 0 10px">Кожна витрата в цій категорії, у коментарі якої є одометр, сама стає заправкою.
-          Пиши в коментарі одометр, напр. <b>307250</b>. Можна додати літри: <b>307250 32л</b>. Без літрів сторінка оцінить їх за останньою ціною (позначка ≈).</p>
+          Пиши в коментарі літри й одометр: <b>28.1 307142</b> (28,1 л, 307 142 км). Ціна рахується сама: сума ÷ літри. Якщо літрів не буде, сторінка оцінить їх за останньою ціною (позначка ≈).</p>
         <div class="msg" id="finMsg"></div>
       </div>
       <div class="card">
@@ -474,13 +474,16 @@
     var c = finCategories(fd).filter(function (c) { return FUEL_WORDS.test(c.title || ''); })[0];
     return c ? c.id : null;
   }
-  // «307 250 32,5л 90.9 грн/л» → { odo, liters, price }
+  // Коментар до витрати на пальне: «28.1 307142» = 28,1 л і одометр 307 142 км.
+  // Також розуміє «307 142», «28,1л», «90.9 грн/л». Одометр — найбільше число (від 1000), літри — число до 200.
   function parseComment(text) {
-    var t = String(text || '').replace(/(\d)[\s\u00a0](?=\d{3}\b)/g, '$1'), m, out = {};
+    var t = String(text || '').replace(/(^|[^\d.,])(\d{1,3})[\s\u00a0](\d{3})(?![\d.,])/g, '$1$2$3'), m, out = {};
     if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*грн\s*\/\s*л/i))) { out.price = +m[1].replace(',', '.'); t = t.replace(m[0], ' '); }
     if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:л|l)(?![а-яіїєґa-z])/i))) { out.liters = +m[1].replace(',', '.'); t = t.replace(m[0], ' '); }
-    var nums = (t.match(/\d{4,7}/g) || []).map(Number).filter(function (n) { return n >= 1000; });
-    if (nums.length) out.odo = Math.max.apply(null, nums);
+    var nums = (t.match(/\d+(?:[.,]\d+)?/g) || []).map(function (x) { return +x.replace(',', '.'); });
+    var big = nums.filter(function (n) { return n >= 1000 && n === Math.floor(n); });
+    if (big.length) out.odo = Math.max.apply(null, big);
+    if (!out.liters) { var lit = nums.filter(function (n) { return n > 0 && n < 200; })[0]; if (lit) out.liters = lit; }
     return out;
   }
   function syncFromFinance() {
@@ -530,8 +533,10 @@
   var lastFin = null;
   function runFinance() {
     lastFin = syncFromFinance();
-    // лише в пам'ять: це не правка користувача, тож не позначаємо як новішу версію для Drive
-    if (lastFin.ok && (lastFin.added || lastFin.changed)) persist();
+    // нові заправки з фінансів зберігаємо як звичайну зміну: вони йдуть і в Google Drive
+    var ch = lastFin.ok && (lastFin.added || lastFin.changed);
+    if (ch) save();
+    return ch;
   }
 
   // ---------- малювання ----------
@@ -863,7 +868,7 @@
     var K = { tok: 'money_drive_token', exp: 'money_drive_token_exp', linked: 'money_drive_linked', state: 'money_drive_state',
               auto: 'money_drive_auto_ts', back: 'money_drive_back', id: 'car_drive_file_id', sync: 'car_drive_synced' };
     var API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files';
-    var busy = false, again = false, timer = null, lastOk = '';
+    var busy = false, again = false, timer = null, lastOk = '', firstDone = false;
     function ls(k, v) {
       try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {}
       return null;
@@ -943,7 +948,7 @@
         var localNew = !!local && lst > synced, remoteNew = !!remote && rst > synced;
         if (force === 'pull' || (remote && !local) || (remote && rst !== lst && remoteNew && !localNew)) {
           if (!remote) throw new Error('У Drive ще немає car_data.json.');
-          db = normalize(remote); runFinance(); persist(); render();
+          db = normalize(remote); persist(); render();
           ls(K.sync, rst); return 'взято';
         }
         if (!local) return 'порожньо';
@@ -958,7 +963,11 @@
       }).catch(function (e) {
         if (e && e.auth) { busy = false; return sync(force); }
         badge('⚠️'); msg('Помилка Drive: ' + (e && e.message || e) + '. Спробую пізніше.', true);
-      }).then(function () { busy = false; setButtons(); if (again) { again = false; sync(); } });
+      }).then(function () {
+        busy = false; setButtons();
+        if (!firstDone) { firstDone = true; runFinanceAndRender(); }
+        if (again) { again = false; sync(); }
+      });
     }
     function setButtons() {
       var on = !!token();
@@ -967,6 +976,8 @@
     }
     return {
       enabled: enabled,
+      // перша синхронізація з Drive буде одразу: заправки з фінансів додамо після неї, щоб не було конфлікту версій
+      willSync: function () { return enabled() && navigator.onLine && !!token(); },
       start: function () {
         if (!enabled()) return;
         $('driveBtn').hidden = false;
@@ -982,7 +993,7 @@
     };
   })();
 
-  function runFinanceAndRender() { if (!db) return; var before = JSON.stringify(db.fuel); runFinance(); if (JSON.stringify(db.fuel) !== before) render(); }
+  function runFinanceAndRender() { if (db && runFinance()) render(); }
 
   // ---------- читання .xlsx без сторонніх бібліотек ----------
   function u16(b, o) { return b[o] | (b[o + 1] << 8); }
@@ -1093,7 +1104,7 @@
 
   // ---------- старт ----------
   var saved = load();
-  if (saved) { db = normalize(saved); if (saved._started) db._started = true; runFinance(); }
+  if (saved) { db = normalize(saved); if (saved._started) db._started = true; if (!Drive.willSync()) runFinance(); }
   render();
   Drive.start();
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
