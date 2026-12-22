@@ -9,6 +9,8 @@
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
 <script src="../config.js"></script>
+<script src="../merge.js"></script>
+<script src="../drive-sync.js"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <style>
@@ -118,10 +120,6 @@
     <button id="driveBtn" hidden>☁️ Drive</button>
     <button id="addFuelBtn" class="primary" hidden>⛽ Заправка</button>
   </header>
-  <div class="card banner" id="banner" hidden>
-    <span id="bannerText"></span>
-    <span class="bar-actions" id="bannerBtns"></span>
-  </div>
 
   <section class="card start" id="start" hidden>
     <h2 style="color:var(--text);font-size:18px">Даних ще немає</h2>
@@ -255,11 +253,10 @@
       <div class="card">
         <h2>Google Drive</h2>
         <p class="muted" style="font-size:13px;margin:0 0 10px">Файл <b>car_data.json</b> у твоєму Drive. Вхід той самий, що на сторінці фінансів.
-          Дані беруться з Drive при відкритті і записуються після кожної зміни.</p>
+          Через нього нотатник спільний з ботом у Telegram; офлайн-зміни об'єднуються, коли з'явиться зв'язок.</p>
         <div class="bar-actions">
           <button id="gIn" class="primary">🔑 Увійти в Google</button>
-          <button id="gPush">⬆️ Записати цю версію</button>
-          <button id="gPull">⬇️ Взяти версію з Drive</button>
+          <button id="gSync">🔄 Обмінятися зараз</button>
         </div>
         <div class="msg" id="gMsg"></div>
       </div>
@@ -365,30 +362,39 @@
   function load() { try { var r = localStorage.getItem(STORE); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
   function persist() { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) { alertMsg('dataMsg', 'Не вдалося зберегти: ' + e.message, true); } }
   // Будь-яка зміна користувача: позначаємо час і віддаємо в Drive
-  function save() { db.updated = new Date().toISOString(); persist(); Drive.changed(); }
+  function save() {
+    // час зміни ставимо лише на записи, що відрізняються від збережених: за ним об'єднуються копії
+    db = normalize(Object.assign({}, db, Merge.stamp('car', load(), db, Date.now()), { updated: new Date().toISOString() }));
+    persist(); if (drive) drive.changed();
+  }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function normalize(d) {
     var n = emptyDb();
     n.updated = d && d.updated || '';
+    if (d && d.deleted) n.deleted = d.deleted;
+    if (d && d.v) n.v = d.v;
+    if (d && d.legacy) n.legacy = true;
+    if (d && d._started) n._started = true;
     var st = d && d.settings || {};
     n.settings.odo = st.odo ? +st.odo : null;
     n.settings.finCat = st.finCat === undefined ? undefined : st.finCat;
+    n.settings.u = +st.u || 0;
     (d && d.fuel || []).forEach(function (f) {
       if (!f || !f.date) return;
-      var r = { id: f.id || uid(), date: String(f.date).slice(0, 10), odo: +f.odo || 0, liters: +f.liters || 0, price: +f.price || 0, note: f.note || '' };
+      var r = { id: f.id || uid(), date: String(f.date).slice(0, 10), odo: +f.odo || 0, liters: +f.liters || 0, price: +f.price || 0, note: f.note || '', u: +f.u || 0 };
       if (f.sum != null) r.sum = +f.sum;
-      if (f.est) r.est = true; if (f.fin) r.fin = String(f.fin); if (f.edited) r.edited = true;
+      if (f.est) r.est = true; if (f.fin) r.fin = String(f.fin); if (f.edited) r.edited = true; if (f.fu) r.fu = +f.fu;
       n.fuel.push(r);
     });
     (d && d.service || []).forEach(function (s) {
       if (!s || !s.title) return;
       n.service.push({ id: s.id || uid(), kind: s.kind === 'oil' ? 'oil' : 'repair', title: String(s.title), odo: s.odo ? +s.odo : null,
-                       date: s.date ? String(s.date).slice(0, 10) : '', cost: s.cost ? +s.cost : null, note: s.note || '' });
+                       date: s.date ? String(s.date).slice(0, 10) : '', cost: s.cost ? +s.cost : null, note: s.note || '', u: +s.u || 0 });
     });
     if (d && Array.isArray(d.reminders)) {
       n.reminders = d.reminders.filter(function (r) { return r && r.title && +r.interval > 0; }).map(function (r) {
         return { id: r.id || uid(), title: String(r.title), interval: +r.interval, lastOdo: r.lastOdo ? +r.lastOdo : null,
-                 match: r.match || '', oil: !!r.oil };
+                 match: r.match || '', oil: !!r.oil, u: +r.u || 0 };
       });
     } else if (d && d.settings && d.settings.oilInterval) {
       n.reminders[0].interval = +d.settings.oilInterval;   // стара версія сторінки
@@ -502,16 +508,19 @@
       var c = parseComment(t.comment);
       if (!c.odo) { skipped++; return; }
       var sum = Math.round(t.amount) / 100, rec = have[key];
-      if (rec && rec.edited) return;   // правив вручну на цій сторінці — не чіпаємо
+      if (rec && rec.edited) return;
+      // fu — версія витрати, з якої зроблено заправку: застаріла копія фінансів не має перебивати новішу
+      if (rec && ((t.u || 0) < (rec.fu || 0) || ((t.u || 0) === (rec.fu || 0) && rec.sum === sum && rec.odo === c.odo && rec.liters))) return;   // правив вручну на цій сторінці — не чіпаємо
       var liters = c.liters, price = c.price, est = false;
       if (!liters && price) liters = Math.round(sum / price * 100) / 100;
       if (!liters) { var lp = lastPrice(rows, t.date); if (lp) { liters = Math.round(sum / lp * 100) / 100; est = true; } }
       if (liters && !price) price = Math.round(sum / liters * 100) / 100;
-      var nr = { id: rec ? rec.id : uid(), date: t.date, odo: c.odo, liters: liters || 0, price: price || 0, sum: sum,
+      var nr = { id: rec ? rec.id : key, date: t.date, odo: c.odo, liters: liters || 0, price: price || 0, sum: sum,
                  note: (t.comment || '').trim(), fin: key };
       if (est) nr.est = true;
+      if (t.u) nr.fu = t.u;
       if (!rec) { db.fuel.push(nr); added++; }
-      else if (JSON.stringify(rec) !== JSON.stringify(nr)) { db.fuel = db.fuel.map(function (x) { return x === rec ? nr : x; }); changed++; }
+      else if (['date', 'odo', 'liters', 'price', 'sum', 'note', 'est', 'fu'].some(function (k) { return (rec[k] || 0) !== (nr[k] || 0); })) { db.fuel = db.fuel.map(function (x) { return x === rec ? nr : x; }); changed++; }
     });
     return { ok: true, added: added, changed: changed, skipped: skipped };
   }
@@ -859,141 +868,23 @@
     }).catch(function (e) { alertMsg(target, 'Не вдалося прочитати файл: ' + e.message, true); });
   });
 
-  // ---------- Google Drive ----------
-  // Вхід спільний зі сторінкою фінансів: той самий токен у пам'яті браузера. Google знає лише адресу
-  // сторінки фінансів, тож вхід іде через неї, і вона повертає сюди (money_drive_back).
-  var Drive = (function () {
-    var cfg = window.APP_CONFIG || {};
-    var FILE = 'car_data.json', SCOPE = 'https://www.googleapis.com/auth/drive.file';
-    var K = { tok: 'money_drive_token', exp: 'money_drive_token_exp', linked: 'money_drive_linked', state: 'money_drive_state',
-              auto: 'money_drive_auto_ts', back: 'money_drive_back', id: 'car_drive_file_id', sync: 'car_drive_synced' };
-    var API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files';
-    var busy = false, again = false, timer = null, lastOk = '', firstDone = false;
-    function ls(k, v) {
-      try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {}
-      return null;
-    }
-    function enabled() { return !!cfg.GDRIVE_CLIENT_ID && /^https?:$/.test(location.protocol); }
-    function token() { var t = ls(K.tok), e = +(ls(K.exp) || 0); return t && Date.now() < e - 60000 ? t : null; }
-    function badge(t) { $('driveBtn').textContent = '☁️ ' + t; }
-    function msg(t, bad) { alertMsg('gMsg', t || '', bad); }
-    function rootUrl() { return location.origin + location.pathname.replace(/car_noties\/(index\.html)?$/, ''); }
-    function login(silent) {
-      var st = Math.random().toString(36).slice(2);
-      ls(K.state, st); ls(K.back, location.href.split('#')[0]);
-      if (silent) ls(K.auto, String(Date.now()));
-      location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-        client_id: cfg.GDRIVE_CLIENT_ID, redirect_uri: rootUrl(), response_type: 'token', scope: SCOPE,
-        include_granted_scopes: 'true', state: st, prompt: silent ? 'none' : 'select_account'
-      }));
-    }
-    function canAutoLogin() {
-      return ls(K.linked) && Date.now() - +(ls(K.auto) || 0) > 120000 && navigator.onLine && !document.querySelector('dialog[open]');
-    }
-    function call(url, opt) {
-      var t = token(); if (!t) return Promise.reject({ auth: true });
-      opt = opt || {}; opt.headers = Object.assign({ Authorization: 'Bearer ' + t }, opt.headers || {});
-      return fetch(url, opt).then(function (r) {
-        if (r.status === 401) { ls(K.tok, null); throw { auth: true }; }
-        if (!r.ok) return r.text().then(function (x) { throw new Error('Drive ' + r.status + ': ' + x.slice(0, 150)); });
-        return r;
-      });
-    }
-    function findFile() {
-      var id = ls(K.id);
-      if (id) return call(API + '/' + id + '?fields=id,trashed').then(function (r) { return r.json(); })
-        .then(function (f) { if (f.trashed) throw 0; return f.id; })
-        .catch(function (e) { if (e && e.auth) throw e; ls(K.id, null); return findFile(); });
-      var q = encodeURIComponent("name='" + FILE + "' and trashed=false");
-      return call(API + '?spaces=drive&orderBy=modifiedTime desc&fields=files(id)&q=' + q).then(function (r) { return r.json(); })
-        .then(function (j) { var f = j.files && j.files[0]; if (f) ls(K.id, f.id); return f ? f.id : null; });
-    }
-    function readRemote(id) { return id ? call(API + '/' + id + '?alt=media').then(function (r) { return r.json(); }) : Promise.resolve(null); }
-    function writeRemote(id, data) {
-      var body = JSON.stringify(data);
-      if (id) return call(UP + '/' + id + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: body });
-      var b = 'car' + Date.now(), meta = { name: FILE, mimeType: 'application/json' };
-      var multi = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) +
-                  '\r\n--' + b + '\r\nContent-Type: application/json\r\n\r\n' + body + '\r\n--' + b + '--';
-      return call(UP + '?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: multi })
-        .then(function (r) { return r.json(); }).then(function (f) { ls(K.id, f.id); });
-    }
-    function localDump() {
-      if (!db || !(db.fuel.length || db.service.length)) return null;
-      var o = JSON.parse(JSON.stringify(db)); delete o._started; return o;
-    }
-    function hideConflict() { $('banner').hidden = true; }
-    function showConflict(remote) {
-      $('bannerText').textContent = 'Дані авто змінено і тут, і в Google Drive (' +
-        new Date(remote.updated).toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' }) + '). Яку версію залишити?';
-      var box = $('bannerBtns'); box.replaceChildren();
-      var a = document.createElement('button'); a.textContent = 'Цю'; a.className = 'primary';
-      a.addEventListener('click', function () { hideConflict(); sync('push'); });
-      var b = document.createElement('button'); b.textContent = 'З Drive';
-      b.addEventListener('click', function () { hideConflict(); sync('pull'); });
-      box.appendChild(a); box.appendChild(b); $('banner').hidden = false;
-    }
-    function sync(force) {
-      if (!enabled()) return;
-      if (busy) { again = true; return; }
-      if (!navigator.onLine) { badge('офлайн'); return; }
-      if (!token()) {
-        if (canAutoLogin()) { badge('вхід…'); login(true); } else badge(ls(K.linked) ? 'Увійти' : 'Drive');
-        setButtons(); return;
-      }
-      busy = true; badge('…');
-      var fid, local = localDump(), synced = ls(K.sync) || '';
-      findFile().then(function (id) { fid = id; return readRemote(id); }).then(function (remote) {
-        var lst = local && local.updated || '', rst = remote && remote.updated || '';
-        var localNew = !!local && lst > synced, remoteNew = !!remote && rst > synced;
-        if (force === 'pull' || (remote && !local) || (remote && rst !== lst && remoteNew && !localNew)) {
-          if (!remote) throw new Error('У Drive ще немає car_data.json.');
-          db = normalize(remote); persist(); render();
-          ls(K.sync, rst); return 'взято';
-        }
-        if (!local) return 'порожньо';
-        if (remote && rst === lst) { ls(K.sync, lst); return 'ok'; }
-        if (force !== 'push' && localNew && remoteNew) { showConflict(remote); return 'conflict'; }
-        return writeRemote(fid, local).then(function () { ls(K.sync, lst); return 'записано'; });
-      }).then(function (res) {
-        if (res === 'conflict') { badge('⚠️ конфлікт'); return; }
-        lastOk = new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
-        badge('✓ ' + lastOk);
-        msg(res === 'взято' ? 'Взято з Drive о ' + lastOk + '.' : 'Синхронізовано о ' + lastOk + '.');
-      }).catch(function (e) {
-        if (e && e.auth) { busy = false; return sync(force); }
-        badge('⚠️'); msg('Помилка Drive: ' + (e && e.message || e) + '. Спробую пізніше.', true);
-      }).then(function () {
-        busy = false; setButtons();
-        if (!firstDone) { firstDone = true; runFinanceAndRender(); }
-        if (again) { again = false; sync(); }
-      });
-    }
-    function setButtons() {
-      var on = !!token();
-      $('gIn').hidden = on; $('gPush').hidden = !on; $('gPull').hidden = !on;
-      if (!on && !$('gMsg').textContent) msg(ls(K.linked) ? 'Сесія Google закінчилась: натисни «Увійти».' : 'Увійди в Google, щоб дані авто зберігались у Drive.');
-    }
-    return {
-      enabled: enabled,
-      // перша синхронізація з Drive буде одразу: заправки з фінансів додамо після неї, щоб не було конфлікту версій
-      willSync: function () { return enabled() && navigator.onLine && !!token(); },
-      start: function () {
-        if (!enabled()) return;
-        $('driveBtn').hidden = false;
-        $('driveBtn').addEventListener('click', function () { if (!token()) login(false); else { showTab('data'); sync(); } });
-        $('gIn').addEventListener('click', function () { login(false); });
-        $('gPush').addEventListener('click', function () { hideConflict(); sync('push'); });
-        $('gPull').addEventListener('click', function () { hideConflict(); sync('pull'); });
-        window.addEventListener('online', function () { sync(); });
-        document.addEventListener('visibilitychange', function () { if (!document.hidden) { runFinanceAndRender(); sync(); } });
-        sync();
-      },
-      changed: function () { if (!enabled()) return; clearTimeout(timer); timer = setTimeout(function () { sync(); }, 800); }
-    };
-  })();
-
-  function runFinanceAndRender() { if (db && runFinance()) render(); }
+  // ---------- спільна база з ботом (Google Drive) ----------
+  var DS = window.DriveSync, drive = null;
+  if (DS.enabled()) {
+    var gButtons = function () { $('gIn').hidden = DS.loggedIn(); $('gSync').hidden = !DS.loggedIn(); };
+    drive = DS.create({
+      kind: 'car', file: 'car_data.json', syncKey: 'car_drive_synced',
+      read: function () { var d = load(); return d && (d.fuel.length || d.service.length || d.deleted) ? d : null; },
+      write: function (d) { db = normalize(d); persist(); render(); },
+      badge: function (t) { $('driveBtn').textContent = '☁️ ' + t; },
+      message: function (t, bad) { alertMsg('gMsg', t, bad); },
+      done: function () { gButtons(); if (db && runFinance()) render(); }
+    });
+    $('driveBtn').hidden = false; gButtons();
+    $('driveBtn').addEventListener('click', function () { if (DS.loggedIn()) { showTab('data'); drive.sync(); } else DS.login(false); });
+    $('gIn').addEventListener('click', function () { DS.login(false); });
+    $('gSync').addEventListener('click', drive.sync);
+  }
 
   // ---------- читання .xlsx без сторонніх бібліотек ----------
   function u16(b, o) { return b[o] | (b[o + 1] << 8); }
@@ -1104,9 +995,9 @@
 
   // ---------- старт ----------
   var saved = load();
-  if (saved) { db = normalize(saved); if (saved._started) db._started = true; if (!Drive.willSync()) runFinance(); }
+  if (saved) { db = normalize(saved); runFinance(); }
   render();
-  Drive.start();
+  if (drive) drive.start();
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {}); });
   }
