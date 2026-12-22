@@ -15,6 +15,8 @@
 <meta name="apple-mobile-web-app-title" content="Фінанси">
 <!-- Налаштування (Google Drive тощо). Базу на сайт НЕ кладемо: вона живе в пам'яті браузера. -->
 <script src="config.js"></script>
+<script src="merge.js"></script>
+<script src="drive-sync.js"></script>
 <style>
   :root {
     --bg: #f4f5f7; --card: #ffffff; --text: #16191d; --muted: #6b7280; --line: #e5e7eb;
@@ -160,9 +162,12 @@
   .addrow.acc3 { grid-template-columns: minmax(0, 1fr) 120px auto; }
   .savelist { display: flex; flex-direction: column; gap: 8px; }
   .savelist > * { width: 100%; text-align: left; }
+  #dCode input { font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+                 border-radius: 10px; padding: 9px 12px; width: 100%; margin-bottom: 8px; }
+  #dCode button { width: 100%; }
   a.btn { display: flex; align-items: center; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line);
           border-radius: 10px; background: var(--card); color: var(--text); text-decoration: none; box-sizing: border-box; }
-  #sMsg.ok { color: var(--pos); }
+  #sMsg.ok, #dMsg.ok { color: var(--pos); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -320,19 +325,19 @@
 
 <dialog id="dlgDrive">
   <h3>Google Drive</h3>
-  <p class="src" style="margin:0 0 12px" id="dState">Файл <b>money_data.json</b> у твоєму Google Drive. Сторінка бачить лише файли, які створила сама.
-     Дані беруться з Drive при відкритті і записуються туди після кожної зміни.</p>
+  <p class="src" style="margin:0 0 12px" id="dState">База спільна з ботом у Telegram: обмін іде через файл <b>money_data.json</b> у твоєму Google Drive.
+     Без інтернету записуй як завжди, зміни об'єднаються, коли з'явиться зв'язок.</p>
   <div class="savelist">
     <button type="button" class="primary" id="dIn">🔑 Увійти в Google</button>
-    <button type="button" id="dPush">⬆️ Записати в Drive цю версію</button>
-    <button type="button" id="dPull">⬇️ Взяти версію з Drive</button>
+    <button type="button" id="dSync">🔄 Обмінятися зараз</button>
+    <button type="button" id="dBot">🤖 Код для бота</button>
+    <div id="dCode" hidden></div>
     <button type="button" id="dOut">🚪 Вийти з Google</button>
   </div>
   <div class="ferr" id="dMsg" style="margin-top:10px"></div>
   <div class="actions"><button type="button" id="dDone" class="primary">Готово</button></div>
 </dialog>
 
-<script src="drive-sync.js"></script>
 <script>
 (function () {
   'use strict';
@@ -375,7 +380,7 @@
     D = {
       accounts: dump.accounts, categories: dump.categories || [],
       transactions: dump.transactions, transfers: dump.transfers || [],
-      created: dump.created || '',
+      created: dump.created || '', deleted: dump.deleted || {}, legacy: dump.legacy,
       updated: stamp(dump)
     };
     $('src').textContent = source;
@@ -449,8 +454,11 @@
     r.onload = function () {
       try {
         var d = parseText(r.result);
+        var had = !!readStore();
         setData(d, 'Файл ' + file.name + ' · ' + whenText(d));
-        writeStore(d); markDirty(false); showErr(''); $('banner').hidden = true;
+        // є своя база: файл замінює її, і це така сама зміна, як інші; порожньо: просто беремо
+        if (had) persistLocal(); else { writeStore(d); if (drive) drive.changed(); }
+        markDirty(false); showErr(''); $('banner').hidden = true;
       } catch (e) { showErr('Не вдалося прочитати файл: ' + e.message); }
     };
     r.readAsText(file, 'utf-8');
@@ -634,13 +642,15 @@
     $('saveFile').classList.toggle('dirty', v);
   }
   function dumpNow() {
-    return { format: 'money_bot/1', created: kyivTodayIso(), updated: D.updated, accounts: D.accounts, categories: D.categories,
+    return { v: 2, deleted: D.deleted, legacy: D.legacy || undefined, format: 'money_bot/2', created: kyivTodayIso(), updated: D.updated, accounts: D.accounts, categories: D.categories,
              transactions: D.transactions, transfers: D.transfers };
   }
   function persistLocal() {
-    D.updated = new Date().toISOString();
-    writeStore(dumpNow());
-    if (window.DriveSync) window.DriveSync.changed();
+    // час зміни ставимо лише на записи, що відрізняються від збережених: за ним об'єднуються копії
+    var prev = readStore(), next = Merge.stamp('money', prev, dumpNow(), Date.now());
+    D.deleted = next.deleted; D.updated = new Date().toISOString();
+    writeStore(Object.assign(dumpNow(), next));
+    if (drive) drive.changed();
   }
   function saveOp(action, table, row, done) {
     if (inTelegram) {
@@ -652,7 +662,7 @@
     }
     var list = D[table];
     if (action === 'add') {
-      row.id = list.reduce(function (m, x) { return Math.max(m, x.id); }, 0) + 1;
+      row.id = nextId(list);
       list.push(row);
     } else {
       var i = list.findIndex(function (x) { return x.id === row.id; });
@@ -926,7 +936,8 @@
   // ---------- довідники: категорії і рахунки ----------
   var lm = { what: 'cat', kind: 'expense' };
   function lErr(t) { $('lErr').textContent = t || ''; }
-  function nextId(list) { return list.reduce(function (m, x) { return Math.max(m, x.id); }, 0) + 1; }
+  // Номер — час створення: так сторінка без зв'язку і бот не візьмуть однаковий
+  function nextId(list) { return Math.max(Date.now(), list.reduce(function (m, x) { return Math.max(m, x.id); }, 0) + 1); }
   function listItems() {
     var src = lm.what === 'cat'
       ? D.categories.filter(function (c) { return c.type === lm.kind; })
@@ -1037,18 +1048,55 @@
   $('accAdd').addEventListener('click', function () { openList('acc', true); });
   if (inTelegram) document.querySelectorAll('.edit-only').forEach(function (x) { x.hidden = true; });
 
-  // ---------- зв'язок з drive-sync.js ----------
-  window.MoneyApp = {
-    hasData: function () { return !!D; },
-    dump: function () { return D ? dumpNow() : null; },
-    isDirty: function () { return dirty; },
-    load: function (d, source) { setData(d, source); writeStore(d); markDirty(false); $('banner').hidden = true; showErr(''); },
-    markSaved: function () { markDirty(false); }
-  };
-  var driveOn = !inTelegram && window.DriveSync && window.DriveSync.enabled();
-  if (driveOn) {
+  // ---------- спільна база з ботом (Google Drive) ----------
+  var DS = window.DriveSync, drive = null;
+  if (!inTelegram && DS && DS.enabled()) {
+    var dMsg = function (t, bad) { $('dMsg').textContent = t; $('dMsg').classList.toggle('ok', !bad); };
+    var dButtons = function () {
+      var on = DS.loggedIn();
+      $('dIn').hidden = on; $('dSync').hidden = $('dBot').hidden = !on; $('dOut').hidden = !DS.linked();
+    };
+    drive = DS.create({
+      kind: 'money', file: window.APP_CONFIG.GDRIVE_FILE_NAME, syncKey: 'money_drive_synced',
+      read: readStore,
+      write: function (d, fromDrive) {
+        setData(d, fromDrive ? 'Спільна база · ' + whenText(d) : $('src').textContent);
+        writeStore(d); $('banner').hidden = true;
+        if ($('dlgList').open) renderList();
+      },
+      badge: function (t) { $('driveBtn').textContent = '☁️ ' + t; },
+      message: dMsg,
+      done: function (ok) { if (ok) { markDirty(false); showErr(''); } dButtons(); }
+    });
     $('driveBtn').hidden = false;
-    $('driveBtn').addEventListener('click', function () { window.DriveSync.openDialog(); });
+    $('driveBtn').addEventListener('click', function () {
+      if (!DS.loggedIn()) dMsg(DS.linked() ? 'Сесія Google закінчилась: натисни «Увійти».' : 'Увійди в Google, щоб база була спільна з ботом.', true);
+      $('dCode').hidden = true; dButtons(); $('dlgDrive').showModal();
+    });
+    $('dIn').addEventListener('click', function () { DS.login(false); });
+    $('dSync').addEventListener('click', drive.sync);
+    $('dBot').addEventListener('click', DS.askBotCode);
+    $('dOut').addEventListener('click', function () {
+      DS.logout(['money_drive_file_id', 'car_drive_file_id']);
+      $('driveBtn').textContent = '☁️ Підключити'; dMsg('Вийшов з Google. Дані на телефоні лишились.'); dButtons();
+    });
+    $('dDone').addEventListener('click', function () { $('dlgDrive').close(); });
+  }
+  function showBotCode(code) {
+    dButtons();
+    if (!code) dMsg('Google не дав код. Спробуй ще раз.', true);
+    else {
+      var inp = document.createElement('input'); inp.readOnly = true; inp.value = code; inp.setAttribute('aria-label', 'Код для бота');
+      var b = el('button', 'primary', '📋 Скопіювати код'); b.type = 'button';
+      b.addEventListener('click', function () {
+        inp.select();
+        navigator.clipboard.writeText(code).then(function () { dMsg('Скопійовано. Встав у Telegram: «Фінанси» → «💾 База».'); },
+          function () { dMsg('Не вдалося скопіювати: виділи код і скопіюй вручну.', true); });
+      });
+      $('dCode').replaceChildren(el('p', 'src', 'Код діє кілька хвилин і лише один раз. Нікому, крім свого бота, його не давай.'), inp, b);
+      $('dCode').hidden = false; dMsg('');
+    }
+    $('dlgDrive').showModal();
   }
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
@@ -1062,8 +1110,12 @@
     $('openFile').hidden = true;
     loadFromCloud();
   } else {
-    startLocal();
-    if (driveOn) window.DriveSync.start();
+    var ret = drive ? DS.readReturn() : {};
+    if (!ret.away) {
+      startLocal();
+      if (drive) drive.start();
+      if (ret.botCode !== undefined) showBotCode(ret.botCode);
+    }
   }
 })();
 </script>

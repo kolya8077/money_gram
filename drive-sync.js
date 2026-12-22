@@ -1,67 +1,67 @@
-// Автосинхронізація бази з Google Drive (доступ drive.file: сторінка бачить лише свої файли).
-// При відкритті бере новішу версію з Drive, після кожної зміни одразу записує туди.
-// Вхід через перенаправлення на сторінку Google (працює і в застосунку з головного екрана iPhone).
-// Вмикається, тільки коли в config.js вписано GDRIVE_CLIENT_ID.
-(function () {
+// Спільна база сторінки і бота в Telegram: обмін через файли у твоєму Google Drive
+// (доступ drive.file: сторінка бачить лише свої файли). Копії не замінюють одна одну, а об'єднуються
+// по записах (merge.js), тому офлайн-зміни не губляться і питати, яку версію лишити, не треба.
+// Вхід через перенаправлення на Google (працює і в застосунку з головного екрана iPhone).
+// Модуль спільний для фінансів і car_noties. Вмикається, коли в config.js є GDRIVE_CLIENT_ID.
+window.DriveSync = (function () {
   'use strict';
   var cfg = window.APP_CONFIG || {};
-  var SCOPE = 'https://www.googleapis.com/auth/drive.file';
-  var FILE_NAME = cfg.GDRIVE_FILE_NAME || 'money_data.json';
-  var K = { id: 'money_drive_file_id', sync: 'money_drive_synced', tok: 'money_drive_token', exp: 'money_drive_token_exp',
-            linked: 'money_drive_linked', state: 'money_drive_state', auto: 'money_drive_auto_ts',
-            back: 'money_drive_back' };
+  var K = { tok: 'money_drive_token', exp: 'money_drive_token_exp', linked: 'money_drive_linked', state: 'money_drive_state',
+            auto: 'money_drive_auto_ts', back: 'money_drive_back' };
   var API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files';
-  var busy = false, again = false, timer = null, conflict = false, needLogin = false, lastOk = '';
-  var $ = function (id) { return document.getElementById(id); };
+  var needLogin = false;
   function ls(k, v) {
     try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {}
     return null;
   }
-  function stamp(d) { return (d && (d.updated || (d.created ? d.created + 'T00:00:00.000Z' : ''))) || ''; }
-  function when(s) { var t = new Date(s); return s && !isNaN(t) ? t.toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' }) : '?'; }
-  function hhmm() { return new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }); }
-  function msg(t, ok) { if ($('dMsg')) { $('dMsg').textContent = t || ''; $('dMsg').classList.toggle('ok', !!ok); } }
-  function badge(t) { if ($('driveBtn')) $('driveBtn').textContent = '☁️ ' + t; }
-  function redirectUri() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
+  function here() { return location.href.split(/[?#]/)[0].replace(/index\.html$/, ''); }
+  function home() { return here().replace(/car_noties\/$/, ''); }   // Google знає лише адресу сторінки фінансів
 
   // ---------- вхід ----------
   function token() { var t = ls(K.tok), e = +(ls(K.exp) || 0); return t && Date.now() < e - 60000 ? t : null; }
+  function go(state, extra) {
+    ls(K.state, state); ls(K.back, here() === home() ? null : here());
+    location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams(Object.assign({
+      client_id: cfg.GDRIVE_CLIENT_ID, redirect_uri: home(), scope: 'https://www.googleapis.com/auth/drive.file',
+      include_granted_scopes: 'true', state: state
+    }, extra)));
+  }
+  function rnd() { return Math.random().toString(36).slice(2); }
   function login(silent) {
-    var st = Math.random().toString(36).slice(2);
-    ls(K.state, st);
     if (silent) ls(K.auto, String(Date.now()));
-    location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-      client_id: cfg.GDRIVE_CLIENT_ID, redirect_uri: redirectUri(), response_type: 'token', scope: SCOPE,
-      include_granted_scopes: 'true', state: st, prompt: silent ? 'none' : 'select_account'
-    }));
+    needLogin = false;
+    go(rnd(), { response_type: 'token', prompt: silent ? 'none' : 'select_account' });
   }
-  // Повернення від Google: токен або помилка приходять у #hash
-  // Інші сторінки сайту (напр. car_noties) входять через цю сторінку: Google знає лише її адресу.
-  // Вони кладуть у K.back свою адресу, і після входу ми повертаємо туди.
-  function goBack() {
-    var back = ls(K.back); ls(K.back, null);
-    if (back && back.indexOf(location.origin + '/') === 0 && back.split('#')[0] !== location.href.split('#')[0]) { location.replace(back); return true; }
-    return false;
-  }
+  /** Разовий код, за який бот отримає власний постійний доступ до цих самих файлів */
+  function askBotCode() { go('bot.' + rnd(), { response_type: 'code', access_type: 'offline', prompt: 'consent' }); }
+  /** Повернення від Google. { away: true } — переходимо на іншу сторінку, { botCode } — код для бота */
   function readReturn() {
-    if (location.hash.indexOf('state=') < 0) return false;
-    var p = new URLSearchParams(location.hash.slice(1));
-    history.replaceState(null, '', location.pathname + location.search);
-    if (p.get('state') !== ls(K.state)) return;
+    var p = new URLSearchParams(location.hash.indexOf('state=') >= 0 ? location.hash.slice(1) : location.search);
+    if (!p.get('state')) return {};
+    history.replaceState(null, '', location.pathname);
+    if (p.get('state') !== ls(K.state)) return {};
     ls(K.state, null);
+    if (p.get('state').indexOf('bot.') === 0) return { botCode: p.get('code') || '' };
     if (p.get('access_token')) {
       ls(K.tok, p.get('access_token'));
       ls(K.exp, String(Date.now() + (+p.get('expires_in') || 3600) * 1000));
-      ls(K.linked, '1'); needLogin = false;
+      ls(K.linked, '1');
     } else {
       needLogin = true;   // напр. interaction_required: треба увійти вручну
     }
-    return goBack();
+    var back = ls(K.back); ls(K.back, null);
+    if (back && back.indexOf(location.origin + '/') === 0 && back !== here()) { location.replace(back); return { away: true }; }
+    return {};
   }
   // Тихий вхід лише якщо вже входив раніше, не частіше ніж раз на 2 хв і коли не відкрито жодного вікна
   function canAutoLogin() {
-    return ls(K.linked) && !needLogin && Date.now() - +(ls(K.auto) || 0) > 120000 && navigator.onLine &&
-           !document.querySelector('dialog[open]');
+    return ls(K.linked) && !needLogin && Date.now() - +(ls(K.auto) || 0) > 120000 && !document.querySelector('dialog[open]');
+  }
+  function logout(idKeys) {
+    var t = ls(K.tok);
+    // Доступ не відкликаємо: Google забрав би його і в бота
+    if (t) ls(K.tok, null);
+    [K.exp, K.linked].concat(idKeys).forEach(function (k) { ls(k, null); });
   }
 
   // ---------- Drive API ----------
@@ -72,108 +72,99 @@
     return fetch(url, opt).then(function (r) {
       if (r.status === 401) { ls(K.tok, null); throw { auth: true }; }
       if (!r.ok) return r.text().then(function (x) { throw new Error('Drive ' + r.status + ': ' + x.slice(0, 150)); });
-      return r;
+      return r.json();
     });
   }
-  function findFile() {
-    var id = ls(K.id);
-    if (id) return call(API + '/' + id + '?fields=id,trashed').then(function (r) { return r.json(); })
-      .then(function (f) { if (f.trashed) throw 0; return f.id; })
-      .catch(function (e) { if (e && e.auth) throw e; ls(K.id, null); return findFile(); });
-    var q = encodeURIComponent("name='" + FILE_NAME + "' and trashed=false");
-    return call(API + '?spaces=drive&orderBy=modifiedTime desc&fields=files(id)&q=' + q).then(function (r) { return r.json(); })
-      .then(function (j) { var f = j.files && j.files[0]; if (f) ls(K.id, f.id); return f ? f.id : null; });
+  function findFile(name) {   // якщо файлів кілька, і бот, і сторінка беруть найстаріший
+    return call(API + '?spaces=drive&orderBy=createdTime&fields=files(id,version)&q=' + encodeURIComponent("name='" + name + "' and trashed=false"))
+      .then(function (j) { return j.files[0] || null; });
   }
-  function readRemote(id) { return id ? call(API + '/' + id + '?alt=media').then(function (r) { return r.json(); }) : Promise.resolve(null); }
-  function writeRemote(id, dump) {
-    var body = JSON.stringify(dump);
-    if (id) return call(UP + '/' + id + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: body });
-    var b = 'money' + Date.now(), meta = { name: FILE_NAME, mimeType: 'application/json' };
-    var multi = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) +
-                '\r\n--' + b + '\r\nContent-Type: application/json\r\n\r\n' + body + '\r\n--' + b + '--';
-    return call(UP + '?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: multi })
-      .then(function (r) { return r.json(); }).then(function (f) { ls(K.id, f.id); });
+  function writeFile(id, name, doc) {
+    var json = { 'Content-Type': 'application/json' };
+    var target = id ? Promise.resolve(id)
+      : call(API + '?fields=id', { method: 'POST', headers: json, body: JSON.stringify({ name: name, mimeType: 'application/json' }) }).then(function (f) { return f.id; });
+    return target.then(function (fid) {
+      return call(UP + '/' + fid + '?uploadType=media&fields=id', { method: 'PATCH', headers: json, body: JSON.stringify(doc) });
+    });
   }
 
-  // ---------- синхронізація ----------
-  // force: 'push' — записати цю версію, 'pull' — взяти з Drive (для розв'язання конфлікту)
-  function sync(force) {
-    if (busy) { again = true; return; }
-    if (!navigator.onLine) { badge('офлайн'); return; }
-    if (!token()) {
-      if (canAutoLogin()) { badge('вхід…'); login(true); } else badge(ls(K.linked) ? 'Увійти' : 'Підключити');
-      return;
+  // ---------- об'єднання ----------
+  function stampOf(d) { return (d && (d.updated || (d.created ? d.created + 'T00:00:00.000Z' : ''))) || ''; }
+  /** local — копія з цього телефону, remote — з Drive. legacy: у копії є зміни, зроблені старою сторінкою без часу. */
+  function combine(kind, local, remote, synced) {
+    var M = window.Merge, now = Date.now();
+    if (!local || !remote) return M.tidy(kind, local || remote);
+    if (local.legacy) {
+      var base = !!synced && (M.isV2(remote) || stampOf(remote) === synced);
+      local = M.absorb(kind, local, remote, now, !base);
+      remote = M.tidy(kind, remote);
+    } else if (!M.isV2(remote)) {
+      remote = M.absorb(kind, remote, local, now);
     }
-    busy = true; badge('…');
-    var fid, local = window.MoneyApp.dump(), synced = ls(K.sync) || '';
-    findFile().then(function (id) { fid = id; return readRemote(id); }).then(function (remote) {
-      var ls_ = stamp(local), rs = stamp(remote);
-      var localNew = !!local && ls_ > synced, remoteNew = !!remote && rs > synced;
-      if (force === 'pull' || (remote && !local) || (remote && rs !== ls_ && remoteNew && !localNew)) {
-        if (!remote) throw new Error('У Drive ще немає бази.');
-        window.MoneyApp.load(remote, 'Дані з Google Drive · ' + when(rs));
-        ls(K.sync, rs); return 'взято';
-      }
-      if (!local) return 'порожньо';
-      if (remote && rs === ls_) { ls(K.sync, ls_); return 'ok'; }
-      if (force !== 'push' && localNew && remoteNew) { conflict = true; return 'conflict'; }
-      return writeRemote(fid, local).then(function () { ls(K.sync, ls_); window.MoneyApp.markSaved(); return 'записано'; });
-    }).then(function (res) {
-      if (res === 'conflict') {
-        badge('⚠️ конфлікт');
-        msg('Базу змінено і тут, і в Drive (напр., на іншому пристрої). Обери, яку версію залишити.');
-        if (!document.querySelector('dialog[open]')) openDialog(true);
-      } else {
-        conflict = false; lastOk = hhmm(); badge('✓ ' + lastOk);
-        if (force) msg(res === 'взято' ? 'Взято з Drive.' : 'Записано в Drive.', true);
-      }
-    }).catch(function (e) {
-      if (e && e.auth) { busy = false; return sync(force); }
-      badge('⚠️'); msg('Помилка Drive: ' + (e && e.message || e) + '. Спробую ще раз пізніше.');
-    }).then(function () {
-      busy = false;
-      if (again) { again = false; sync(); }
-    });
+    return M.merge(kind, local, remote);
   }
 
-  var wired = false;
-  function openDialog(keepMsg) {
-    if (!wired) {
-      wired = true;
-      $('dIn').addEventListener('click', function () { needLogin = false; login(false); });
-      $('dPush').addEventListener('click', function () { sync('push'); });
-      $('dPull').addEventListener('click', function () { sync('pull'); });
-      $('dOut').addEventListener('click', function () {
-        var t = ls(K.tok);
-        if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST' }).catch(function () {});
-        [K.tok, K.exp, K.linked, K.id, K.sync].forEach(function (k) { ls(k, null); });
-        badge('Підключити'); msg('Відключено від Google. Дані на телефоні лишились.', true); setButtons();
+  /**
+   * o: { kind, file, syncKey, read() → копія або null, write(копія, взято_з_Drive), badge(текст), message(текст, помилка), done() }
+   */
+  function create(o) {
+    var busy = false, again = false, timer = null;
+    function hhmm() { return new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }); }
+    function upgrade() {
+      var d = o.read();
+      if (!d || window.Merge.isV2(d)) return;
+      // стара копія: якщо в ній є незаписані в Drive зміни, розберемось із ними під час першого обміну
+      var dirty = stampOf(d) > (ls(o.syncKey) || '');
+      o.write(Object.assign({}, d, window.Merge.tidy(o.kind, d), dirty ? { legacy: true } : {}), false);
+    }
+    function attempt(left) {
+      var file;
+      return findFile(o.file).then(function (f) { file = f; return f ? call(API + '/' + f.id + '?alt=media') : null; }).then(function (remote) {
+        var local = o.read();   // саме зараз: поки читали файл, могли додати операцію
+        if (!local && !remote) return;
+        var next = combine(o.kind, local, remote, ls(o.syncKey) || '');
+        var meta = { format: o.kind + '_page/2', updated: new Date().toISOString() };
+        var fromDrive = !local || window.Merge.differs(o.kind, local, next);
+        if (fromDrive || local.legacy) o.write(Object.assign({ created: (local || remote).created }, next, meta), fromDrive);
+        if (remote && window.Merge.isV2(remote) && !window.Merge.differs(o.kind, remote, next)) return;
+        // бот міг записати файл, поки ми рахували: тоді об'єднуємо ще раз
+        return (file ? call(API + '/' + file.id + '?fields=version') : Promise.resolve(null)).then(function (v) {
+          if (v && v.version !== file.version && left > 0) return attempt(left - 1);
+          return writeFile(file && file.id, o.file, Object.assign({}, next, meta));
+        });
       });
-      $('dDone').addEventListener('click', function () { $('dlgDrive').close(); });
     }
-    if (!keepMsg) {
-      msg(!token() ? (ls(K.linked) ? 'Сесія Google закінчилась: натисни «Увійти».' : 'Увійди в Google, щоб база зберігалась у Drive.')
-          : (lastOk ? 'Синхронізовано о ' + lastOk + '.' : ''), !!lastOk);
+    function sync() {
+      if (busy) { again = true; return; }
+      if (!navigator.onLine) { o.badge('офлайн'); return; }
+      if (!token()) {
+        if (canAutoLogin()) { o.badge('вхід…'); login(true); } else o.badge(ls(K.linked) ? 'Увійти' : 'Підключити');
+        o.done(false); return;
+      }
+      busy = true; o.badge('…');
+      attempt(2).then(function () {
+        var t = hhmm(); o.badge('✓ ' + t); o.message('Синхронізовано о ' + t + '.', false); o.done(true);
+      }, function (e) {
+        if (e && e.auth) { o.badge('Увійти'); o.message('Сесія Google закінчилась: натисни «Увійти».', true); }
+        else { o.badge('⚠️'); o.message('Помилка Drive: ' + (e && e.message || e) + '. Зміни збережено на телефоні, спробую ще раз пізніше.', true); }
+        o.done(false);
+      }).then(function () { busy = false; if (again) { again = false; sync(); } });
     }
-    setButtons();
-    if (!$('dlgDrive').open) $('dlgDrive').showModal();
-  }
-  function setButtons() {
-    var on = !!token();
-    $('dIn').hidden = on; $('dPush').hidden = !on; $('dPull').hidden = !on; $('dOut').hidden = !ls(K.linked);
-    $('dPush').classList.toggle('primary', on);
+    return {
+      sync: sync,
+      start: function () {
+        upgrade(); sync();
+        window.addEventListener('online', sync);
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(); });
+        setInterval(function () { if (!document.hidden && token()) sync(); }, 60000);   // зміни з бота, поки сторінка відкрита
+      },
+      changed: function () { clearTimeout(timer); timer = setTimeout(sync, 800); }
+    };
   }
 
-  window.DriveSync = {
-    enabled: function () { return !!cfg.GDRIVE_CLIENT_ID && /^https:$|^http:$/.test(location.protocol); },
-    openDialog: function () { openDialog(false); },
-    start: function () {
-      if (readReturn()) return;
-      sync();
-      window.addEventListener('online', function () { sync(); });
-      document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(); });
-    },
-    // Викликається сторінкою після кожної зміни (додати/змінити/видалити операцію)
-    changed: function () { clearTimeout(timer); timer = setTimeout(function () { sync(); }, 800); }
+  return {
+    enabled: function () { return !!cfg.GDRIVE_CLIENT_ID && /^https?:$/.test(location.protocol); },
+    create: create, login: login, logout: logout, askBotCode: askBotCode, readReturn: readReturn,
+    loggedIn: function () { return !!token(); }, linked: function () { return !!ls(K.linked); }
   };
 })();
