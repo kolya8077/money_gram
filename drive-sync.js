@@ -1,4 +1,4 @@
-// Спільна база сторінки і бота в Telegram: обмін через файли у твоєму Google Drive
+// Спільна база сторінки і застосунку в Telegram: обмін через файли у твоєму Google Drive
 // (доступ drive.file: сторінка бачить лише свої файли). Копії не замінюють одна одну, а об'єднуються
 // по записах (merge.js), тому офлайн-зміни не губляться і питати, яку версію лишити, не треба.
 // Вхід через перенаправлення на Google (працює і в застосунку з головного екрана iPhone).
@@ -32,9 +32,9 @@ window.DriveSync = (function () {
     needLogin = false;
     go(rnd(), { response_type: 'token', prompt: silent ? 'none' : 'select_account' });
   }
-  /** Разовий код, за який бот отримає власний постійний доступ до цих самих файлів */
-  function askBotCode() { go('bot.' + rnd(), { response_type: 'code', access_type: 'offline', prompt: 'consent' }); }
-  /** Повернення від Google. { away: true } — переходимо на іншу сторінку, { botCode } — код для бота */
+  /** Разовий код входу для застосунку в Telegram: у ньому Google не дозволяє входити напряму */
+  function askBotCode() { go('bot.' + rnd(), { response_type: 'code', access_type: 'offline', prompt: 'select_account consent' }); }
+  /** Повернення від Google. { away: true } — переходимо на іншу сторінку, { botCode } — код для застосунку в Telegram */
   function readReturn() {
     var p = new URLSearchParams(location.hash.indexOf('state=') >= 0 ? location.hash.slice(1) : location.search);
     if (!p.get('state')) return {};
@@ -59,7 +59,7 @@ window.DriveSync = (function () {
   }
   function logout(idKeys) {
     var t = ls(K.tok);
-    // Доступ не відкликаємо: Google забрав би його і в бота
+    // Доступ не відкликаємо: Google забрав би його і в застосунку в Telegram
     if (t) ls(K.tok, null);
     [K.exp, K.linked].concat(idKeys).forEach(function (k) { ls(k, null); });
   }
@@ -75,7 +75,7 @@ window.DriveSync = (function () {
       return r.json();
     });
   }
-  function findFile(name) {   // якщо файлів кілька, і бот, і сторінка беруть найстаріший
+  function findFile(name) {   // якщо файлів кілька, застосунок у Telegram теж бере найстаріший
     return call(API + '?spaces=drive&orderBy=createdTime&fields=files(id,version)&q=' + encodeURIComponent("name='" + name + "' and trashed=false"))
       .then(function (j) { return j.files[0] || null; });
   }
@@ -127,7 +127,7 @@ window.DriveSync = (function () {
         var fromDrive = !local || window.Merge.differs(o.kind, local, next);
         if (fromDrive || local.legacy) o.write(Object.assign({ created: (local || remote).created }, next, meta), fromDrive);
         if (remote && window.Merge.isV2(remote) && !window.Merge.differs(o.kind, remote, next)) return;
-        // бот міг записати файл, поки ми рахували: тоді об'єднуємо ще раз
+        // застосунок у Telegram міг записати файл, поки ми рахували: тоді об'єднуємо ще раз
         return (file ? call(API + '/' + file.id + '?fields=version') : Promise.resolve(null)).then(function (v) {
           if (v && v.version !== file.version && left > 0) return attempt(left - 1);
           return writeFile(file && file.id, o.file, Object.assign({}, next, meta));
@@ -156,7 +156,7 @@ window.DriveSync = (function () {
         upgrade(); sync();
         window.addEventListener('online', sync);
         document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(); });
-        setInterval(function () { if (!document.hidden && token()) sync(); }, 60000);   // зміни з бота, поки сторінка відкрита
+        setInterval(function () { if (!document.hidden && token()) sync(); }, 60000);   // зміни з Telegram, поки сторінка відкрита
       },
       changed: function () { clearTimeout(timer); timer = setTimeout(sync, 800); }
     };
