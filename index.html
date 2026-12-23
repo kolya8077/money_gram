@@ -197,8 +197,7 @@
 
   <section class="start card" id="start">
     <h2 style="color:var(--text);font-size:18px">Даних ще немає</h2>
-    <p>Натисни в боті «💾 Вивантажити базу», збережи файл <i>money_data.js</i> на телефон і відкрий його кнопкою нижче.
-       Далі сторінка пам'ятатиме дані сама і працюватиме навіть без інтернету.</p>
+    <p>Натисни «☁️ Drive» і ввійди в Google: база завантажиться сама. Або відкрий файл з копією бази кнопкою нижче. Далі сторінка працюватиме навіть без інтернету.</p>
     <button class="primary" id="openFile2">📂 Відкрити бекап</button>
   </section>
 
@@ -325,12 +324,12 @@
 
 <dialog id="dlgDrive">
   <h3>Google Drive</h3>
-  <p class="src" style="margin:0 0 12px" id="dState">База спільна з ботом у Telegram: обмін іде через файл <b>money_data.json</b> у твоєму Google Drive.
+  <p class="src" style="margin:0 0 12px" id="dState">База спільна із застосунком у Telegram: вона лежить у файлі <b>money_data.json</b> у твоєму Google Drive.
      Без інтернету записуй як завжди, зміни об'єднаються, коли з'явиться зв'язок.</p>
   <div class="savelist">
     <button type="button" class="primary" id="dIn">🔑 Увійти в Google</button>
     <button type="button" id="dSync">🔄 Обмінятися зараз</button>
-    <button type="button" id="dBot">🤖 Код для бота</button>
+    <button type="button" id="dBot">🔑 Код для входу в Telegram</button>
     <div id="dCode" hidden></div>
     <button type="button" id="dOut">🚪 Вийти з Google</button>
   </div>
@@ -1048,7 +1047,7 @@
   $('accAdd').addEventListener('click', function () { openList('acc', true); });
   if (inTelegram) document.querySelectorAll('.edit-only').forEach(function (x) { x.hidden = true; });
 
-  // ---------- спільна база з ботом (Google Drive) ----------
+  // ---------- спільна база з Telegram (Google Drive) ----------
   var DS = window.DriveSync, drive = null;
   if (!inTelegram && DS && DS.enabled()) {
     var dMsg = function (t, bad) { $('dMsg').textContent = t; $('dMsg').classList.toggle('ok', !bad); };
@@ -1070,7 +1069,7 @@
     });
     $('driveBtn').hidden = false;
     $('driveBtn').addEventListener('click', function () {
-      if (!DS.loggedIn()) dMsg(DS.linked() ? 'Сесія Google закінчилась: натисни «Увійти».' : 'Увійди в Google, щоб база була спільна з ботом.', true);
+      if (!DS.loggedIn()) dMsg(DS.linked() ? 'Сесія Google закінчилась: натисни «Увійти».' : 'Увійди в Google, щоб база була спільна із застосунком у Telegram.', true);
       $('dCode').hidden = true; dButtons(); $('dlgDrive').showModal();
     });
     $('dIn').addEventListener('click', function () { DS.login(false); });
@@ -1083,17 +1082,17 @@
     $('dDone').addEventListener('click', function () { $('dlgDrive').close(); });
   }
   function showBotCode(code) {
-    dButtons();
-    if (!code) dMsg('Google не дав код. Спробуй ще раз.', true);
+    ['dIn', 'dSync', 'dBot', 'dOut'].forEach(function (id) { $(id).hidden = true; });
+    if (!code) { $('dBot').hidden = false; dMsg('Google не дав код. Спробуй ще раз.', true); }
     else {
-      var inp = document.createElement('input'); inp.readOnly = true; inp.value = code; inp.setAttribute('aria-label', 'Код для бота');
+      var inp = document.createElement('input'); inp.readOnly = true; inp.value = code; inp.setAttribute('aria-label', 'Код для входу в Telegram');
       var b = el('button', 'primary', '📋 Скопіювати код'); b.type = 'button';
       b.addEventListener('click', function () {
         inp.select();
-        navigator.clipboard.writeText(code).then(function () { dMsg('Скопійовано. Встав у Telegram: «Фінанси» → «💾 База».'); },
+        navigator.clipboard.writeText(code).then(function () { dMsg('Скопійовано. Тепер повернись у Telegram.'); },
           function () { dMsg('Не вдалося скопіювати: виділи код і скопіюй вручну.', true); });
       });
-      $('dCode').replaceChildren(el('p', 'src', 'Код діє кілька хвилин і лише один раз. Нікому, крім свого бота, його не давай.'), inp, b);
+      $('dCode').replaceChildren(el('p', 'src', 'Вхід підтверджено. Скопіюй код, повернись у Telegram і встав його під кнопкою входу. Код діє кілька хвилин і лише один раз. Нікому його не надсилай.'), inp, b);
       $('dCode').hidden = false; dMsg('');
     }
     $('dlgDrive').showModal();
@@ -1111,10 +1110,15 @@
     loadFromCloud();
   } else {
     var ret = drive ? DS.readReturn() : {};
-    if (!ret.away) {
+    if (drive && new URLSearchParams(location.search).get('from') === 'telegram') {
+      history.replaceState(null, '', location.pathname);
+      DS.askBotCode();
+    } else if (!ret.away) {
       startLocal();
-      if (drive) drive.start();
-      if (ret.botCode !== undefined) showBotCode(ret.botCode);
+      if (ret.botCode !== undefined) {   // обмін чекає, доки закриють код: тихий вхід перейшов би на іншу сторінку
+        showBotCode(ret.botCode);
+        $('dlgDrive').addEventListener('close', function () { drive.start(); }, { once: true });
+      } else if (drive) drive.start();
     }
   }
 })();

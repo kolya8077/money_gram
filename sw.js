@@ -1,6 +1,6 @@
 // Офлайн-режим: сторінка і її файли кешуються на телефоні.
 // Після зміни будь-якого файлу збільш VERSION, щоб телефон узяв нову версію.
-var VERSION = 'money-v6';
+var VERSION = 'money-v7';
 var FILES = ['./', 'index.html', 'config.js', 'merge.js', 'drive-sync.js', 'manifest.webmanifest',
              'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
              'car_noties/', 'car_noties/index.html'];

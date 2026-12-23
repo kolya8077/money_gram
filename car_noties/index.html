@@ -253,7 +253,7 @@
       <div class="card">
         <h2>Google Drive</h2>
         <p class="muted" style="font-size:13px;margin:0 0 10px">Файл <b>car_data.json</b> у твоєму Drive. Вхід той самий, що на сторінці фінансів.
-          Через нього нотатник спільний з ботом у Telegram; офлайн-зміни об'єднуються, коли з'явиться зв'язок.</p>
+          Через нього нотатник спільний із застосунком у Telegram; офлайн-зміни об'єднуються, коли з'явиться зв'язок.</p>
         <div class="bar-actions">
           <button id="gIn" class="primary">🔑 Увійти в Google</button>
           <button id="gSync">🔄 Обмінятися зараз</button>
@@ -868,7 +868,7 @@
     }).catch(function (e) { alertMsg(target, 'Не вдалося прочитати файл: ' + e.message, true); });
   });
 
-  // ---------- спільна база з ботом (Google Drive) ----------
+  // ---------- спільна база з Telegram (Google Drive) ----------
   var DS = window.DriveSync, drive = null;
   if (DS.enabled()) {
     var gButtons = function () { $('gIn').hidden = DS.loggedIn(); $('gSync').hidden = !DS.loggedIn(); };
