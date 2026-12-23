@@ -197,8 +197,7 @@
 
   <section class="start card" id="start">
     <h2 style="color:var(--text);font-size:18px">Даних ще немає</h2>
-    <p>Натисни в боті «💾 Вивантажити базу», збережи файл <i>money_data.js</i> на телефон і відкрий його кнопкою нижче.
-       Далі сторінка пам'ятатиме дані сама і працюватиме навіть без інтернету.</p>
+    <p>Натисни «☁️ Drive» і ввійди в Google: база завантажиться сама. Або відкрий файл з копією бази кнопкою нижче. Далі сторінка працюватиме навіть без інтернету.</p>
     <button class="primary" id="openFile2">📂 Відкрити бекап</button>
   </section>
 
@@ -1087,16 +1086,13 @@
     if (!code) { $('dBot').hidden = false; dMsg('Google не дав код. Спробуй ще раз.', true); }
     else {
       var inp = document.createElement('input'); inp.readOnly = true; inp.value = code; inp.setAttribute('aria-label', 'Код для входу в Telegram');
-      var go = el('a', 'btn', '📱 Відкрити в Telegram');
-      go.href = 'https://t.me/' + window.APP_CONFIG.TELEGRAM_BOT + '?startapp=g_' +
-        btoa(unescape(encodeURIComponent(code))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-      var b = el('button', null, '📋 Скопіювати код'); b.type = 'button';
+      var b = el('button', 'primary', '📋 Скопіювати код'); b.type = 'button';
       b.addEventListener('click', function () {
         inp.select();
-        navigator.clipboard.writeText(code).then(function () { dMsg('Скопійовано. Повернись у Telegram і встав код під кнопкою входу.'); },
+        navigator.clipboard.writeText(code).then(function () { dMsg('Скопійовано. Тепер повернись у Telegram.'); },
           function () { dMsg('Не вдалося скопіювати: виділи код і скопіюй вручну.', true); });
       });
-      $('dCode').replaceChildren(el('p', 'src', 'Вхід підтверджено. Натисни «Відкрити в Telegram» або скопіюй код і встав у застосунку. Код діє кілька хвилин і лише один раз. Нікому його не надсилай.'), go, inp, b);
+      $('dCode').replaceChildren(el('p', 'src', 'Вхід підтверджено. Скопіюй код, повернись у Telegram і встав його під кнопкою входу. Код діє кілька хвилин і лише один раз. Нікому його не надсилай.'), inp, b);
       $('dCode').hidden = false; dMsg('');
     }
     $('dlgDrive').showModal();
