@@ -528,7 +528,9 @@
     var fd = finData(), sel = $('sFinCat'), cur = finFuelCat(fd);
     sel.replaceChildren();
     var o = document.createElement('option'); o.value = ''; o.textContent = '— не брати —'; sel.appendChild(o);
-    finCategories(fd).forEach(function (c) {
+    finCategories(fd).sort(function (a, b) {
+      return String(a.title || '').trim().localeCompare(String(b.title || '').trim(), 'uk', { sensitivity: 'base', numeric: true });
+    }).forEach(function (c) {
       var x = document.createElement('option'); x.value = String(c.id); x.textContent = c.title; sel.appendChild(x);
     });
     sel.value = cur == null ? '' : String(cur);
