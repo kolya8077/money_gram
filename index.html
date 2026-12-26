@@ -165,6 +165,7 @@
               border-radius: 10px; padding: 7px 10px; min-height: 40px; width: 100%; min-width: 0; }
   .li button { min-height: 40px; min-width: 40px; padding: 4px 8px; }
   .li button:disabled { opacity: .3; cursor: default; }
+  .li.cat { grid-template-columns: minmax(0, 1fr) auto auto; }
   .li.off input { opacity: .5; text-decoration: line-through; }
   .li .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -2px; }
   .addrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
@@ -305,7 +306,7 @@
     <button type="button" data-k="expense" class="on">Витрати</button>
     <button type="button" data-k="income">Доходи</button>
   </div>
-  <p class="src" style="margin:0 0 6px">Назву можна змінити прямо в полі. ↑↓ — порядок,
+  <p class="src" style="margin:0 0 6px">Назву можна змінити прямо в полі. <span id="lOrder"></span>,
      🙈 — сховати (старі операції залишаться), 🗑 — видалити (лише якщо операцій немає).</p>
   <div id="lItems"></div>
   <div class="f" style="margin-top:12px">
@@ -805,8 +806,11 @@
     return D.accounts.filter(function (a) { return a.is_active || a.id === keepId; })
       .sort(function (a, b) { return a.position - b.position; });
   }
-  function catsFor(kind, keepId) {
-    // найуживаніші зверху, як у боті
+  /** Порядок назв за українською абеткою */
+  function byTitle(a, b) { return a.title.trim().localeCompare(b.title.trim(), 'uk', { sensitivity: 'base', numeric: true }) || a.id - b.id; }
+  function catsFor(kind, keepId) { return catsByUse(kind, keepId).sort(byTitle); }
+  /** Найуживаніші першими: для категорії, яку підставляємо самі */
+  function catsByUse(kind, keepId) {
     var used = {};
     D.transactions.forEach(function (t) { if (t.category_id != null) used[t.category_id] = (used[t.category_id] || 0) + 1; });
     return D.categories.filter(function (c) { return c.type === kind && (c.is_active || c.id === keepId); })
@@ -825,7 +829,8 @@
       var cur = keep ? keep.category_id : undefined;
       var list = catsFor(kind, cur);
       if (cur === null) list = [{ id: '', title: 'Коригування балансу' }].concat(list);
-      fillSelect($('iCat'), list, cur === null ? '' : cur);
+      // список за абеткою, а в новій операції одразу стоїть найуживаніша
+      fillSelect($('iCat'), list, cur === null ? '' : cur !== undefined ? cur : (catsByUse(kind)[0] || {}).id);
     }
   }
   function openEditor(ref) {
@@ -991,7 +996,8 @@
     var src = lm.what === 'cat'
       ? D.categories.filter(function (c) { return c.type === lm.kind; })
       : D.accounts.slice();
-    return src.sort(function (a, b) { return (b.is_active ? 1 : 0) - (a.is_active ? 1 : 0) || a.position - b.position || a.id - b.id; });
+    return src.sort(function (a, b) { return (b.is_active ? 1 : 0) - (a.is_active ? 1 : 0) ||
+      (lm.what === 'cat' ? byTitle(a, b) : a.position - b.position || a.id - b.id); });
   }
   function usage(x) {
     if (lm.what === 'cat') return D.transactions.filter(function (t) { return t.category_id === x.id; }).length;
@@ -1008,6 +1014,7 @@
     var cat = lm.what === 'cat';
     $('lTitle').textContent = cat ? 'Категорії' : 'Рахунки';
     $('lKinds').hidden = !cat;
+    $('lOrder').textContent = cat ? 'Порядок — за абеткою' : '↑↓ — порядок';
     document.querySelectorAll('#lKinds button').forEach(function (b) { b.classList.toggle('on', b.dataset.k === lm.kind); });
     $('lNewLabel').textContent = cat ? (lm.kind === 'income' ? 'Нова категорія доходів' : 'Нова категорія витрат') : 'Новий рахунок';
     $('lBal').hidden = cat; $('lAddRow').classList.toggle('acc3', !cat);
@@ -1016,7 +1023,7 @@
     if (!items.length) box.append(el('div', 'empty', 'Поки порожньо'));
     var active = items.filter(function (x) { return x.is_active; });
     items.forEach(function (x) {
-      var row = el('div', 'li' + (x.is_active ? '' : ' off'));
+      var row = el('div', 'li' + (cat ? ' cat' : '') + (x.is_active ? '' : ' off'));
       var inp = document.createElement('input'); inp.value = x.title; inp.setAttribute('aria-label', 'Назва');
       inp.addEventListener('change', function () {
         var v = inp.value.trim();
@@ -1050,7 +1057,9 @@
       });
       var sub = el('div', 'sub', (cat ? '' : money(bal[x.id] || 0) + ' · ') + (used ? 'операцій: ' + used : 'без операцій') +
                                  (x.is_active ? '' : ' · сховано'));
-      row.append(inp, up, dn, hide, del, sub);
+      row.append(inp);
+      if (!cat) row.append(up, dn);   // категорії завжди за абеткою
+      row.append(hide, del, sub);
       box.append(row);
     });
   }
