@@ -67,7 +67,17 @@
   .dact { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 10px; }
   .debt .dact { padding-left: 6px; }
   .debt .dact button { width: auto; border: 1px solid var(--line); border-radius: 10px; }
-  #debtHint { margin: -2px 0 8px; }
+  #debtHint, #splitBox { margin: -2px 0 8px; }
+  #splitBox .src { margin: 6px 0 0; }
+  #form.only-share > .kinds, #form.only-share > .f, #form.only-share > .two { display: none; }
+  .op > .num { text-align: right; }
+  .op .share { grid-column: 3 / 4; justify-self: end; min-height: 32px; padding: 2px 9px; font-size: 13px; color: var(--muted); }
+  .op .share.on { color: var(--accent); border-color: var(--accent); }
+  .from { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0 2px 14px; font-size: 13px; color: var(--muted); }
+  .from .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .part { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 6px; margin-bottom: 6px; }
+  .part input { font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+                border-radius: 10px; padding: 7px 10px; min-height: 44px; min-width: 0; width: 100%; }
   .row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .row:last-child { border-bottom: 0; }
   .row .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -313,6 +323,7 @@
     </div>
     <div class="f"><label for="iComment">Коментар</label><input id="iComment" autocomplete="off"></div>
     <div id="debtHint" hidden></div>
+    <div id="splitBox" hidden></div>
     <div class="ferr" id="ferr"></div>
     <div class="actions">
       <button type="button" class="del" id="bDel" hidden>Видалити</button>
@@ -578,13 +589,16 @@
   }
 
   function renderCats() {
-    var cats = byId(D.categories), sums = {};
+    var cats = byId(D.categories), sums = {}, back = {}, names = Debts.returnNames(D);
     D.transactions.forEach(function (t) {
       if (t.type !== view.kind || t.category_id == null || !inPeriod(t.date)) return;
+      if (Debts.isReturnCat(cats[t.category_id])) {   // від кого прийшло повернення
+        var from = names[t.id] || t.comment.trim() || 'без імені'; back[from] = (back[from] || 0) + t.amount;
+      }
       sums[t.category_id] = (sums[t.category_id] || 0) + t.amount;
     });
     var list = Object.keys(sums).map(function (id) {
-      return { title: cats[id] ? cats[id].title : '?', total: sums[id] };
+      return { title: cats[id] ? cats[id].title : '?', total: sums[id], back: Debts.isReturnCat(cats[id]) };
     }).sort(function (a, b) { return b.total - a.total; });
     $('catTitle').textContent = 'Категорії за ' + ({ month: 'місяць', week: 'тиждень', day: 'день' })[view.p];
     $('pnav').hidden = view.p === 'month';
@@ -609,6 +623,9 @@
       fill.style.background = ringColor(i);
       fill.style.width = Math.max(2, x.total * 100 / max) + '%';
       track.append(fill); b.append(top, track); box.append(b);
+      if (x.back) Object.keys(back).sort(function (p, q) { return back[q] - back[p]; }).forEach(function (n) {
+        var r = el('div', 'from'); r.append(el('span', 'n', n), el('span', 'num', money(back[n]))); box.append(r);
+      });
     });
   }
 
@@ -649,13 +666,14 @@
   function renderOps() {
     var cats = byId(D.categories), accs = byId(D.accounts);
     var name = function (id) { return accs[id] ? accs[id].title : '?'; };
-    var rows = [];
+    var rows = [], parts = Debts.parts(D);
     D.transactions.forEach(function (t) {
+      var lent = t.type === 'expense' && parts[t.id] || [];   // спільна покупка: хто має повернути
       rows.push({
         date: t.date, time: t.time || '', id: t.id, kind: t.type, acc: [t.account_id],
         title: t.category_id == null ? 'Коригування балансу' : (cats[t.category_id] ? cats[t.category_id].title : '?'),
-        sub: name(t.account_id) + (t.comment ? ' · ' + t.comment : ''),
-        delta: t.type === 'income' ? t.amount : -t.amount, ref: { table: 'transactions', row: t }
+        sub: name(t.account_id) + (lent.length ? ' · 🤝 ' + lent.map(function (d) { return d.name + ' ' + money(d.amount); }).join(', ') : '') + (t.comment ? ' · ' + t.comment : ''),
+        delta: t.type === 'income' ? t.amount : -t.amount, lent: lent.length > 0, canShare: t.type === 'expense' && t.category_id != null, ref: { table: 'transactions', row: t }
       });
     });
     D.transfers.forEach(function (t) {
@@ -669,12 +687,12 @@
     D.debts.forEach(function (t) {
       if (!t.account_id) return;   // з рахунку не знімали: це не операція, лише запис у «Мені винні»
       rows.push({ date: t.date, time: t.time || '', id: t.id, kind: 'debt', acc: [t.account_id], title: '🤝 Позичив: ' + t.name,
-        sub: name(t.account_id), delta: -t.amount, ref: { table: 'debts', row: t } });
+        sub: name(t.account_id) + (t.comment ? ' · ' + t.comment : ''), delta: -t.amount, ref: { table: 'debts', row: t } });
     });
     var q = view.text.trim().toLowerCase();
     rows = rows.filter(function (r) {
       if (!view.all && !inMonth(r.date)) return false;
-      if (view.type && r.kind !== view.type) return false;
+      if (view.type && r.kind !== view.type && !(view.type === 'debt' && r.lent)) return false;
       if (view.acc && r.acc.map(String).indexOf(view.acc) < 0) return false;
       if (q && (r.title + ' ' + r.sub).toLowerCase().indexOf(q) < 0) return false;
       return true;
@@ -698,6 +716,10 @@
                el('span', 't', r.title),
                el('span', cls, (d > 0 && !(r.transfer && !view.acc) ? '+' : '') + money(d)),
                el('span', 's', r.sub));
+      if (r.canShare) {
+        var sh = el('button', 'share' + (r.lent ? ' on' : ''), '🤝 Спільна'); sh.type = 'button'; sh.title = 'Хто має повернути гроші за цю покупку';
+        sh.addEventListener('click', function (e) { e.stopPropagation(); openEditor(r.ref); openShare(r); }); o.append(sh);
+      }
       o.addEventListener('click', function () { if (r.kind === 'debt') debts.open(r.ref.row); else openEditor(r.ref); });
       box.append(o);
     });
@@ -742,7 +764,8 @@
       });
       return;
     }
-    var list = D[table];
+    var list = D[table], split = row.split;
+    delete row.split;
     if (action === 'add') {
       row.id = nextId(list);
       list.push(row);
@@ -750,7 +773,9 @@
       var i = list.findIndex(function (x) { return x.id === row.id; });
       if (i < 0) return done('Операцію не знайдено');
       if (action === 'update') list[i] = row; else list.splice(i, 1);
+      if (action === 'delete' && table === 'transactions') Debts.dropParts(D, row.id);
     }
+    if (split) Debts.split(D, row, split, nextId);
     persistLocal(); markDirty(true); render(); done(null);
   }
   // Збереження бази: у різних застосунках на iPhone працюють різні способи, тож пропонуємо кілька.
@@ -877,6 +902,8 @@
     fillSelect($('iAcc'), activeAccounts(accId), accId);
     fillSelect($('iTo'), activeAccounts(r && r.to_account), r ? r.to_account : null);
     setKind(kind, r);
+    ed.lent = !!r && kind === 'expense' && !!Debts.parts(D)[r.id]; debts.share.load(ed.lent ? r.id : null);
+    $('form').classList.remove('only-share');
     $('iAmount').value = r ? kopToInput(r.amount) : '';
     $('iDate').value = r ? r.date : kyivTodayIso();
     $('iTime').value = r ? (r.time || '') : kyivNowTime();
@@ -892,7 +919,13 @@
     fitDialog();
     if (!r) $('iAmount').focus();
   }
+  /** Кнопка «Спільна» в історії: та сама форма, але видно лише хто і скільки поверне */
+  function openShare(r) {
+    $('dlgTitle').textContent = 'Спільна покупка: ' + r.title + ', ' + money(r.ref.row.amount);
+    $('form').classList.add('only-share'); $('bDel').hidden = true; debts.share.focus();
+  }
   function debtHint() {
+    debts.share.show(ed.kind === 'expense', parseAmount($('iAmount').value));
     debts.hint({
       on: ed.kind === 'income' && Debts.isReturnCat(byId(D.categories)[$('iCat').value]), id: ed.ref && ed.ref.table === 'transactions' ? ed.ref.row.id : null,
       amount: parseAmount($('iAmount').value), date: $('iDate').value, comment: $('iComment').value,
@@ -928,6 +961,11 @@
       table = 'transactions';
       var c = $('iCat').value;
       row = { type: ed.kind, amount: amount, date: date, time: time, account_id: acc, category_id: c === '' ? null : +c, comment: comment };
+      if (ed.kind === 'expense') {
+        var share = debts.share.read(amount);
+        if (share.error) { $('ferr').textContent = share.error; return; }
+        row.split = share.rows;
+      } else row.split = [];
     }
     var old = ed.ref;
     $('bSave').disabled = true;
@@ -952,6 +990,7 @@
   document.querySelectorAll('#kinds button').forEach(function (b) {
     b.addEventListener('click', function () { setKind(b.dataset.k, null); debtHint(); });
   });
+  $('form').addEventListener('input', function () { $('ferr').textContent = ''; });
   $('form').addEventListener('submit', function (e) { e.preventDefault(); submitEditor(); });
   $('bCancel').addEventListener('click', function () { $('dlg').close(); });
 
@@ -981,7 +1020,7 @@
     $('dlg').classList.remove('kb'); $('dlg').style.top = ''; $('dlg').style.maxHeight = '';
   });
   $('bDel').addEventListener('click', function () {
-    if (!ed.delArmed) { ed.delArmed = true; $('bDel').textContent = 'Точно видалити?'; return; }
+    if (!ed.delArmed) { ed.delArmed = true; $('bDel').textContent = ed.lent ? 'Видалити разом з боргом?' : 'Точно видалити?'; return; }
     $('bDel').disabled = true;
     saveOp('delete', ed.ref.table, { id: ed.ref.row.id }, function (err) {
       $('bDel').disabled = false;

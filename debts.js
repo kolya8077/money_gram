@@ -48,6 +48,31 @@ function people(D, skip) {
   list.forEach(function (p) { p.left = p.lent - p.back; p.returns.sort(byDate); });
   return list.sort(function (a, b) { return b.left - a.left || a.name.localeCompare(b.name, 'uk'); });
 }
+/** Хто повернув: { номер доходу: ім'я боржника } */
+function returnNames(D) {
+  var names = {};
+  people(D).forEach(function (p) { p.returns.forEach(function (t) { names[t.id] = p.name; }); });
+  return names;
+}
+/** Борги, що є частинами покупок: { номер витрати: [борги] } */
+function parts(D) {
+  var map = {};
+  (D.debts || []).forEach(function (d) { if (d.tx_id) (map[d.tx_id] = map[d.tx_id] || []).push(d); });
+  return map;
+}
+function dropParts(d, txId) { d.debts = d.debts.filter(function (x) { return x.tx_id !== txId; }); }
+/**
+ * Спільна покупка: rows — [{ id?, name, amount }], хто скільки поверне. Витрата лишається на всю суму, бо гроші вже пішли;
+ * тому борг рахунку не має, інакше ті самі гроші знялися б двічі.
+ */
+function split(d, tx, rows, newId) {
+  var old = d.debts.filter(function (x) { return x.tx_id === tx.id; });
+  dropParts(d, tx.id);
+  rows.forEach(function (r) {
+    var known = old.some(function (x) { return x.id === r.id; });
+    d.debts.push({ id: known ? r.id : newId(d.debts), name: r.name, amount: r.amount, date: tx.date, time: tx.time || '', account_id: null, tx_id: tx.id, comment: '' });
+  });
+}
 function byDate(a, b) { var x = a.date + (a.time || ''), y = b.date + (b.time || ''); return x < y ? -1 : x > y ? 1 : a.id - b.id; }
 
 // ---------- екран ----------
@@ -56,6 +81,7 @@ var FORM = '<form method="dialog" novalidate><h3 id="dbTitle"></h3>' +
   '<div class="f"><label for="dbSum">Сума, грн</label><input id="dbSum" class="amount" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>' +
   '<div class="f"><label for="dbDate">Дата</label><input id="dbDate" type="date"></div>' +
   '<div class="f"><label for="dbAcc">З якого рахунку</label><select id="dbAcc"></select></div>' +
+  '<div class="f"><label for="dbNote">Коментар</label><input id="dbNote" maxlength="500" autocomplete="off"></div>' +
   '<div class="ferr" id="dbErr" role="status"></div>' +
   '<div class="actions"><button type="button" class="del" id="dbDel">Видалити</button><button type="button" id="dbCancel">Скасувати</button>' +
   '<button type="submit" class="primary" id="dbSave">Зберегти</button></div></form>';
@@ -73,6 +99,11 @@ function create(x) {
     b.append(el('span', 'd', date.slice(8) + '.' + date.slice(5, 7) + '.' + date.slice(2, 4)), el('span', 'n', text), el('span', 'num ' + cls, sum));
     b.addEventListener('click', open); return b;
   }
+  function txOf(d) { return d.tx_id ? x.data().transactions.filter(function (t) { return t.id === d.tx_id; })[0] : null; }
+  function loanLine(d) {
+    var t = txOf(d), cat = t && x.data().categories.filter(function (c) { return c.id === t.category_id; })[0], note = t ? t.comment : d.comment;
+    return line(d.date, (t ? 'Покупка' + (cat ? ': ' + cat.title : '') : 'Позичив') + (note ? ' · ' + note : ''), x.money(d.amount), '', function () { if (t) x.openTx(t); else open(d); });
+  }
   function personRow(p) {
     var box = el('div', 'debt'), on = opened === p.key, head = el('button', 'dhead'); head.type = 'button';
     head.setAttribute('aria-expanded', String(on));
@@ -82,7 +113,7 @@ function create(x) {
     head.addEventListener('click', function () { opened = on ? null : p.key; render(); });
     box.append(head);
     if (!on) return box;
-    p.loans.map(function (d) { return { r: d, node: line(d.date, 'Позичив', x.money(d.amount), '', function () { open(d); }) }; })
+    p.loans.map(function (d) { return { r: d, node: loanLine(d) }; })
       .concat(p.returns.map(function (t) { return { r: t, node: line(t.date, 'Повернення', '−' + x.money(t.amount), 'pos', function () { x.openTx(t); }) }; }))
       .sort(function (a, b) { return byDate(b.r, a.r); }).forEach(function (i) { box.append(i.node); });
     if (p.left > 0) {
@@ -110,13 +141,16 @@ function create(x) {
     }
   }
 
+  function fillNames() {
+    $('dbNames').replaceChildren.apply($('dbNames'), people(x.data()).map(function (p) { var o = document.createElement('option'); o.value = p.name; return o; }));
+  }
   function open(debt, name) {
     cur = debt; armed = false; $('dbErr').textContent = '';
     $('dbTitle').textContent = debt ? 'Змінити позику' : 'Позичив гроші';
     $('dbDel').hidden = !debt; $('dbDel').textContent = 'Видалити';
     $('dbName').value = debt ? debt.name : name || ''; $('dbSum').value = debt ? x.kopToInput(debt.amount) : '';
     $('dbDate').value = debt ? debt.date : x.today();
-    $('dbNames').replaceChildren.apply($('dbNames'), people(x.data()).map(function (p) { var o = document.createElement('option'); o.value = p.name; return o; }));
+    $('dbNote').value = debt ? debt.comment || '' : ''; fillNames();
     // вибір обов'язковий: давній борг міг бути вже врахований у залишку, і мовчки знімати гроші не можна
     x.fillSelect($('dbAcc'), (debt ? [] : [{ id: '', title: 'Обери…' }]).concat(x.activeAccounts(debt && debt.account_id), [{ id: 0, title: 'Не знімати: уже враховано' }]), debt ? debt.account_id || 0 : '');
     dlg.showModal(); document.documentElement.classList.add('dlg-open');
@@ -132,7 +166,7 @@ function create(x) {
     var no = !words(name).length ? 'Впиши ім\'я' : !sum ? 'Вкажи суму більше нуля, наприклад 500' : !/^\d{4}-\d{2}-\d{2}$/.test(date) ? 'Вкажи дату'
       : acc === '' ? 'Обери, з якого рахунку ці гроші' : '';
     if (no) { $('dbErr').textContent = no; return; }
-    var row = { name: name, amount: sum, date: date, time: cur ? cur.time || '' : x.now(), account_id: +acc || null };
+    var row = { name: name, amount: sum, date: date, time: cur ? cur.time || '' : x.now(), account_id: +acc || null, tx_id: null, comment: $('dbNote').value.trim() };
     if (cur) row.id = cur.id;
     $('dbSave').disabled = true; opened = words(name).join(' ');
     x.save(cur ? 'update' : 'add', row, finish);
@@ -171,8 +205,52 @@ function create(x) {
     }
     box.append(el('div', 'src', text));
   }
-  return { render: render, open: open, hint: hint };
+
+  // ---------- спільна покупка: рядки «ім'я і сума» у формі витрати ----------
+  var rows = [], total = null;
+  var add = el('button', 'mini', '🤝 Спільна покупка'), list = el('div'), mine = el('div', 'src'); add.type = 'button';
+  $('splitBox').append(list, add, mine);
+  function addPart(d) {
+    var r = { id: d && d.id }, box = el('div', 'part');
+    r.name = document.createElement('input'); r.sum = document.createElement('input');
+    r.name.placeholder = 'Хто поверне'; r.name.maxLength = 60; r.name.autocomplete = r.sum.autocomplete = 'off'; r.name.setAttribute('list', 'dbNames'); r.name.setAttribute('aria-label', 'Хто поверне');
+    r.sum.placeholder = 'Сума, грн'; r.sum.inputMode = 'decimal'; r.sum.setAttribute('aria-label', 'Скільки поверне, грн');
+    if (d) { r.name.value = d.name; r.sum.value = x.kopToInput(d.amount); }
+    var del = el('button', 'mini', '✕'); del.type = 'button'; del.setAttribute('aria-label', 'Прибрати');
+    del.addEventListener('click', function () { rows.splice(rows.indexOf(r), 1); box.remove(); mineText(); });
+    r.sum.addEventListener('input', mineText);
+    box.append(r.name, r.sum, del); list.append(box); rows.push(r); return r;
+  }
+  function mineText() {
+    add.textContent = rows.length ? '➕ Ще людина' : '🤝 Спільна покупка';
+    var sum = rows.reduce(function (s, r) { return s + (x.parseAmount(r.sum.value) || 0); }, 0);
+    mine.textContent = !rows.length || !total ? '' : sum > total ? 'Повернуть більше, ніж уся сума' : 'Мають повернути ' + x.money(sum) + ' з ' + x.money(total);
+  }
+  add.addEventListener('click', function () { addPart().name.focus(); mineText(); });
+  var share = {
+    /** Борги цієї витрати (null — нова операція) */
+    load: function (txId) {
+      rows = []; list.replaceChildren(); fillNames();
+      (txId ? parts(x.data())[txId] || [] : []).forEach(addPart); mineText();
+    },
+    /** Порожній рядок, якщо ще нікого немає, і курсор у ньому */
+    focus: function () { var r = rows[0] || addPart(); mineText(); if (!r.name.value) r.name.focus(); },
+    show: function (on, amount) { $('splitBox').hidden = !on; total = amount; mineText(); },
+    /** { error } або { rows } */
+    read: function (amount) {
+      var out = [], sum = 0, error = '';
+      rows.forEach(function (r) {
+        var name = r.name.value.trim().replace(/\s+/g, ' '), s = x.parseAmount(r.sum.value);
+        if (!name && !r.sum.value.trim()) return;   // порожній рядок не заважає
+        if (!words(name).length) error = error || 'Впиши, хто поверне гроші';
+        else if (!s) error = error || 'Вкажи, скільки поверне ' + name;
+        else { sum += s; out.push({ id: r.id, name: name, amount: s }); }
+      });
+      return error ? { error: error } : sum > amount ? { error: 'Повернуть більше, ніж уся сума покупки' } : { rows: out };
+    }
+  };
+  return { render: render, open: open, hint: hint, share: share };
 }
 
-window.Debts = { people: people, whoIn: whoIn, isReturnCat: isReturnCat, create: create };
+window.Debts = { people: people, whoIn: whoIn, isReturnCat: isReturnCat, returnNames: returnNames, parts: parts, split: split, dropParts: dropParts, create: create };
 })();
