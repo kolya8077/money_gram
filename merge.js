@@ -13,7 +13,7 @@ const TABLES = {
     categories: { title: '', type: 'expense', position: 0, is_active: 1 },
     transactions: { type: 'expense', ...op, account_id: 0, category_id: null },
     transfers: { from_account: 0, to_account: 0, ...op },
-    debts: { name: '', amount: 0, date: '', time: '', account_id: null }, // кому позичив; null: з рахунку не знімали
+    debts: { name: '', amount: 0, date: '', time: '', account_id: null, tx_id: null, comment: '' }, // кому позичив; account_id null: з рахунку не знімали; tx_id: частина цієї покупки
   },
   // записи авто вільної форми: колонок не перелічуємо, лише відкидаємо дораховане для екрана
   car: { fuel: null, service: null, reminders: null, settings: null },
@@ -106,7 +106,9 @@ function stamp(kind, prev, next, now) {
 const newer = (x, y) => {
   if (!x || !y) return x || y;
   if (x.u !== y.u) return x.u > y.u ? x : y;
-  return content(x) >= content(y) ? x : y; // однаковий час: аби всі вибрали те саме
+  // однаковий час: аби всі вибрали те саме. Довший першим: стара версія викидає поля, яких не знає
+  const a = content(x), b = content(y);
+  return a.length !== b.length ? (a.length > b.length ? x : y) : a >= b ? x : y;
 };
 
 function merge(kind, docA, docB) {
