@@ -16,6 +16,7 @@
 <!-- Налаштування (Google Drive тощо). Базу на сайт НЕ кладемо: вона живе в пам'яті браузера. -->
 <script src="config.js"></script>
 <script src="merge.js"></script>
+<script src="debts.js"></script>
 <script src="drive-sync.js"></script>
 <style>
   :root {
@@ -55,6 +56,18 @@
     .kpis { grid-template-columns: 1fr 1fr; } .kpis .kpi:first-child { grid-column: 1 / 3; }
     .kpi .v { font-size: 19px; }
   }
+  .col { display: grid; gap: 12px; align-content: start; min-width: 0; }
+  .debt { border-bottom: 1px solid var(--line); }
+  .debt button { border: 0; background: none; width: 100%; text-align: left; border-radius: 8px; }
+  .dhead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 8px 6px; }
+  .dhead .n, .dline .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dhead .s { grid-column: 1 / 3; color: var(--muted); font-size: 13px; }
+  .dline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 6px 6px 6px 14px; font-size: 14px; }
+  .dline .d { color: var(--muted); }
+  .dact { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 10px; }
+  .debt .dact { padding-left: 6px; }
+  .debt .dact button { width: auto; border: 1px solid var(--line); border-radius: 10px; }
+  #debtHint { margin: -2px 0 8px; }
   .row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .row:last-child { border-bottom: 0; }
   .row .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -220,11 +233,18 @@
       <div class="card kpi"><div class="l">Доходи за місяць</div><div class="v num pos" id="kInc"></div></div>
     </div>
     <div class="grid">
+      <div class="col">
       <div class="card">
         <div class="ch"><h2>Рахунки</h2>
           <div class="btns edit-only"><button class="mini" id="accAdd" title="Додати рахунок">➕</button>
           <button class="mini" id="accEdit" title="Редагувати рахунки">✏️</button></div></div>
         <div id="accounts"></div>
+      </div>
+      <div class="card">
+        <div class="ch"><h2>Мені винні</h2>
+          <div class="btns edit-only"><button class="mini" id="debtAdd" title="Позичив гроші" aria-label="Позичив гроші">➕</button></div></div>
+        <div id="debts"></div>
+      </div>
       </div>
       <div class="card">
         <div class="ch"><h2 id="catTitle">Категорії за місяць</h2>
@@ -256,6 +276,7 @@
             <option value="expense">Витрати</option>
             <option value="income">Доходи</option>
             <option value="transfer">Перекази</option>
+            <option value="debt">Позичив</option>
           </select>
           <input type="search" id="fText" placeholder="Пошук: категорія, коментар">
         </div>
@@ -291,6 +312,7 @@
       <div class="f"><label for="iTime">Час</label><input id="iTime" type="time"></div>
     </div>
     <div class="f"><label for="iComment">Коментар</label><input id="iComment" autocomplete="off"></div>
+    <div id="debtHint" hidden></div>
     <div class="ferr" id="ferr"></div>
     <div class="actions">
       <button type="button" class="del" id="bDel" hidden>Видалити</button>
@@ -391,7 +413,7 @@
     }
     D = {
       accounts: dump.accounts, categories: dump.categories || [],
-      transactions: dump.transactions, transfers: dump.transfers || [],
+      transactions: dump.transactions, transfers: dump.transfers || [], debts: dump.debts || [],
       created: dump.created || '', deleted: dump.deleted || {}, legacy: dump.legacy,
       updated: stamp(dump)
     };
@@ -467,6 +489,9 @@
       try {
         var d = parseText(r.result);
         var had = !!readStore();
+        if (had && !d.debts) d.debts = D.debts.map(function (x) {   // файл зі старої версії про борги не знає: лишаємо їх
+          return d.accounts.some(function (a) { return a.id === x.account_id; }) ? x : Object.assign({}, x, { account_id: null });
+        });
         setData(d, 'Файл ' + file.name + ' · ' + whenText(d));
         // є своя база: файл замінює її, і це така сама зміна, як інші; порожньо: просто беремо
         if (had) persistLocal(); else { writeStore(d); if (drive) drive.changed(); }
@@ -488,6 +513,7 @@
       b[t.to_account] = (b[t.to_account] || 0) + t.amount;
       b[t.from_account] = (b[t.from_account] || 0) - t.amount;
     });
+    D.debts.forEach(function (t) { if (t.account_id) b[t.account_id] = (b[t.account_id] || 0) - t.amount; });
     return b;
   }
   function inMonth(date) { return date.slice(0, 7) === monthKey(view.y, view.m); }
@@ -546,6 +572,7 @@
     tr.append(el('span', null, 'Разом'), el('span', 'num', money(total)));
     box.append(tr);
 
+    debts.render();
     renderCats();
     renderOps();
   }
@@ -639,6 +666,11 @@
         ref: { table: 'transfers', row: t }
       });
     });
+    D.debts.forEach(function (t) {
+      if (!t.account_id) return;   // з рахунку не знімали: це не операція, лише запис у «Мені винні»
+      rows.push({ date: t.date, time: t.time || '', id: t.id, kind: 'debt', acc: [t.account_id], title: '🤝 Позичив: ' + t.name,
+        sub: name(t.account_id), delta: -t.amount, ref: { table: 'debts', row: t } });
+    });
     var q = view.text.trim().toLowerCase();
     rows = rows.filter(function (r) {
       if (!view.all && !inMonth(r.date)) return false;
@@ -666,7 +698,7 @@
                el('span', 't', r.title),
                el('span', cls, (d > 0 && !(r.transfer && !view.acc) ? '+' : '') + money(d)),
                el('span', 's', r.sub));
-      o.addEventListener('click', function () { openEditor(r.ref); });
+      o.addEventListener('click', function () { if (r.kind === 'debt') debts.open(r.ref.row); else openEditor(r.ref); });
       box.append(o);
     });
     $('more').hidden = rows.length <= view.limit;
@@ -693,7 +725,7 @@
   }
   function dumpNow() {
     return { v: 2, deleted: D.deleted, legacy: D.legacy || undefined, format: 'money_bot/2', created: kyivTodayIso(), updated: D.updated, accounts: D.accounts, categories: D.categories,
-             transactions: D.transactions, transfers: D.transfers };
+             transactions: D.transactions, transfers: D.transfers, debts: D.debts };
   }
   function persistLocal() {
     // час зміни ставимо лише на записи, що відрізняються від збережених: за ним об'єднуються копії
@@ -833,13 +865,14 @@
       fillSelect($('iCat'), list, cur === null ? '' : cur !== undefined ? cur : (catsByUse(kind)[0] || {}).id);
     }
   }
-  function openEditor(ref) {
+  /** preset — готові поля нового повернення боргу: { amount, comment } */
+  function openEditor(ref, preset) {
     ed.ref = ref; ed.delArmed = false;
     $('ferr').textContent = '';
     $('bDel').textContent = 'Видалити'; $('bDel').hidden = !ref;
     $('dlgTitle').textContent = ref ? 'Змінити операцію' : 'Нова операція';
     var r = ref ? ref.row : null;
-    var kind = !r ? 'expense' : ref.table === 'transfers' ? 'transfer' : r.type;
+    var kind = !r ? (preset ? 'income' : 'expense') : ref.table === 'transfers' ? 'transfer' : r.type;
     var accId = r ? (ref.table === 'transfers' ? r.from_account : r.account_id) : (view.acc ? +view.acc : null);
     fillSelect($('iAcc'), activeAccounts(accId), accId);
     fillSelect($('iTo'), activeAccounts(r && r.to_account), r ? r.to_account : null);
@@ -848,11 +881,35 @@
     $('iDate').value = r ? r.date : kyivTodayIso();
     $('iTime').value = r ? (r.time || '') : kyivNowTime();
     $('iComment').value = r ? r.comment : '';
+    if (preset) {
+      var back = catsFor('income').filter(Debts.isReturnCat)[0];
+      if (back) $('iCat').value = String(back.id);
+      $('iAmount').value = kopToInput(preset.amount); $('iComment').value = preset.comment;
+    }
+    debtHint();
     $('dlg').showModal();
     document.documentElement.classList.add('dlg-open');
     fitDialog();
     if (!r) $('iAmount').focus();
   }
+  function debtHint() {
+    debts.hint({
+      on: ed.kind === 'income' && Debts.isReturnCat(byId(D.categories)[$('iCat').value]), id: ed.ref && ed.ref.table === 'transactions' ? ed.ref.row.id : null,
+      amount: parseAmount($('iAmount').value), date: $('iDate').value, comment: $('iComment').value,
+      pick: function (name) { $('iComment').value = ($('iComment').value.trim() + ' ' + name).trim(); debtHint(); }
+    });
+  }
+  ['iAmount', 'iDate', 'iComment', 'iCat'].forEach(function (id) { $(id).addEventListener('input', debtHint); });
+  var debts = Debts.create({
+    data: function () { return D; }, el: el, money: money, parseAmount: parseAmount, kopToInput: kopToInput, fillSelect: fillSelect,
+    activeAccounts: activeAccounts, today: kyivTodayIso, now: kyivNowTime,
+    save: function (action, row, done) { saveOp(action, 'debts', row, done); },
+    openTx: function (t) { openEditor({ table: 'transactions', row: t }); },
+    addReturn: function (preset) {
+      if (catsFor('income').some(Debts.isReturnCat)) openEditor(null, preset);
+      else showErr('Додай категорію доходів «Повернення»: за нею борг зменшується сам.');
+    }
+  });
   function submitEditor() {
     var amount = parseAmount($('iAmount').value);
     if (!amount) { $('ferr').textContent = 'Вкажи суму більше нуля, наприклад 125,50'; return; }
@@ -893,7 +950,7 @@
     }
   }
   document.querySelectorAll('#kinds button').forEach(function (b) {
-    b.addEventListener('click', function () { setKind(b.dataset.k, null); });
+    b.addEventListener('click', function () { setKind(b.dataset.k, null); debtHint(); });
   });
   $('form').addEventListener('submit', function (e) { e.preventDefault(); submitEditor(); });
   $('bCancel').addEventListener('click', function () { $('dlg').close(); });
@@ -1002,7 +1059,8 @@
   function usage(x) {
     if (lm.what === 'cat') return D.transactions.filter(function (t) { return t.category_id === x.id; }).length;
     return D.transactions.filter(function (t) { return t.account_id === x.id; }).length +
-           D.transfers.filter(function (t) { return t.from_account === x.id || t.to_account === x.id; }).length;
+           D.transfers.filter(function (t) { return t.from_account === x.id || t.to_account === x.id; }).length +
+           D.debts.filter(function (t) { return t.account_id === x.id; }).length;
   }
   function changedRefs() { persistLocal(); if (lm.what === 'acc') fillAccountFilter(); render(); renderList(); }
   function renumber(items) { items.forEach(function (x, i) { x.position = i; }); }
