@@ -1,7 +1,7 @@
 // Офлайн-режим: сторінка і її файли кешуються на телефоні.
 // Після зміни будь-якого файлу збільш VERSION і число ?v= біля скриптів в index.html та car_noties/index.html.
 // Без ?v= браузер до 10 хвилин бере старі скрипти до нової сторінки, і вона ламається.
-var VERSION = 'money-v12';
+var VERSION = 'money-v13';
 var FILES = ['./', 'index.html', 'config.js', 'merge.js', 'debts.js', 'drive-sync.js', 'manifest.webmanifest',
              'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
              'car_noties/', 'car_noties/index.html'];
