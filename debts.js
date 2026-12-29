@@ -1,5 +1,5 @@
 // Спільний файл застосунку в Telegram і сторінки на GitHub: змінювати однаково в обох місцях.
-// Блок «Мені винні»: кому позичив гроші. Скільки повернули, ніде не зберігається: рахуємо з доходів у категорії
+// Блок «Спільні та позики»: кому позичив гроші. Скільки повернули, ніде не зберігається: рахуємо з доходів у категорії
 // «Повернення», де в коментарі є ім'я боржника. Тож зміна чи видалення такого доходу сама виправляє борг.
 (function () {
 'use strict';
@@ -128,7 +128,7 @@ function create(x) {
   function render() {
     var box = $('debts'), list = people(x.data()), owe = list.filter(function (p) { return p.left > 0; }), done = list.filter(function (p) { return p.left <= 0; });
     box.replaceChildren();
-    if (!owe.length) box.append(el('div', 'empty', 'Ніхто не винен'));
+    if (!owe.length) box.append(el('div', 'empty', 'Поки порожньо'));
     owe.forEach(function (p) { box.append(personRow(p)); });
     if (owe.length > 1) {
       var sum = el('div', 'row'); sum.style.fontWeight = '700';

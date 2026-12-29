@@ -14,10 +14,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Фінанси">
 <!-- Налаштування (Google Drive тощо). Базу на сайт НЕ кладемо: вона живе в пам'яті браузера. -->
-<script src="config.js?v=12"></script>
-<script src="merge.js?v=12"></script>
-<script src="debts.js?v=12"></script>
-<script src="drive-sync.js?v=12"></script>
+<script src="config.js?v=13"></script>
+<script src="merge.js?v=13"></script>
+<script src="debts.js?v=13"></script>
+<script src="drive-sync.js?v=13"></script>
 <style>
   :root {
     --bg: #f4f5f7; --card: #ffffff; --text: #16191d; --muted: #6b7280; --line: #e5e7eb;
@@ -251,7 +251,7 @@
         <div id="accounts"></div>
       </div>
       <div class="card">
-        <div class="ch"><h2>Мені винні</h2>
+        <div class="ch"><h2>Спільні та позики</h2>
           <div class="btns edit-only"><button class="mini" id="debtAdd" title="Позичив гроші" aria-label="Позичив гроші">➕</button></div></div>
         <div id="debts"></div>
       </div>
@@ -685,7 +685,7 @@
       });
     });
     D.debts.forEach(function (t) {
-      if (!t.account_id) return;   // з рахунку не знімали: це не операція, лише запис у «Мені винні»
+      if (!t.account_id) return;   // з рахунку не знімали: це не операція, лише запис у «Спільні та позики»
       rows.push({ date: t.date, time: t.time || '', id: t.id, kind: 'debt', acc: [t.account_id], title: '🤝 Позичив: ' + t.name,
         sub: name(t.account_id) + (t.comment ? ' · ' + t.comment : ''), delta: -t.amount, ref: { table: 'debts', row: t } });
     });
