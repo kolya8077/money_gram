@@ -14,6 +14,7 @@ const TABLES = {
     transactions: { type: 'expense', ...op, account_id: 0, category_id: null },
     transfers: { from_account: 0, to_account: 0, ...op },
     debts: { name: '', amount: 0, date: '', time: '', account_id: null, tx_id: null, comment: '' }, // кому позичив; account_id null: з рахунку не знімали; tx_id: частина цієї покупки
+    trips: { amount: 0, date: '', time: '', account_id: null, comment: '' }, // відрядні, які мають надійти; надійшли — є дохід з тим самим id
   },
   // записи авто вільної форми: колонок не перелічуємо, лише відкидаємо дораховане для екрана
   car: { fuel: null, service: null, reminders: null, settings: null },
@@ -143,7 +144,7 @@ function keepUsed(out, a, b) {
     need('accounts', r.from_account);
     need('accounts', r.to_account);
   }
-  for (const r of out.debts.values()) need('accounts', r.account_id);
+  for (const t of ['debts', 'trips']) for (const r of out[t].values()) need('accounts', r.account_id);
 }
 
 /** Заправку з тієї самої витрати могли створити обидві сторони: лишаємо одну */
