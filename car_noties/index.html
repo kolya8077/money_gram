@@ -8,9 +8,9 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
-<script src="../config.js?v=13"></script>
-<script src="../merge.js?v=13"></script>
-<script src="../drive-sync.js?v=13"></script>
+<script src="../config.js?v=14"></script>
+<script src="../merge.js?v=14"></script>
+<script src="../drive-sync.js?v=14"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <style>
@@ -109,6 +109,13 @@
   @media (max-width: 899px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
   @media (max-width: 599px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
   .mini { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+  .map { position: relative; height: 68vh; height: 68dvh; min-height: 320px; overflow: hidden; padding: 0; display: flex; flex-direction: column; }
+  .map iframe { flex: 1; width: 100%; min-height: 0; border: 0; display: block; }
+  .map .mapbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 16px; }
+  .map .mapbar h2 { margin: 0; }
+  .map.full { position: fixed; inset: 0; z-index: 50; height: auto; margin: 0; border: 0; border-radius: 0;
+     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  html.mapfull, html.mapfull body { overflow: hidden; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -140,6 +147,7 @@
       <button data-tab="svc">🔧 Обслуговування</button>
       <button data-tab="trip">🧮 Поїздка</button>
       <button data-tab="data">⚙️ Дані</button>
+      <button data-tab="map">🗺️ Мапа</button>
     </nav>
 
     <!-- ОГЛЯД -->
@@ -269,6 +277,14 @@
         <p class="muted" style="font-size:13px">Дані живуть у пам'яті цього браузера. Якщо очистити дані Safari або видалити іконку, вони зникнуть,
           тож час від часу зберігай бекап. Відкриття таблиці <b>замінює</b> всі поточні записи.</p>
         <div class="msg" id="dataMsg"></div>
+      </div>
+    </section>
+
+    <!-- МАПА -->
+    <section data-pane="map" hidden>
+      <div class="card map" id="mapBox">
+        <div class="mapbar"><h2>Мапа</h2><button id="mapFull">⛶ На весь екран</button></div>
+        <p class="muted" id="mapOff" style="margin:0;padding:0 16px 16px" hidden>Для мапи потрібен інтернет. Вона з'явиться, щойно буде зв'язок.</p>
       </div>
     </section>
   </div>
@@ -757,10 +773,33 @@
   function showTab(t) {
     Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (x) { x.classList.toggle('on', x.getAttribute('data-tab') === t); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-pane]'), function (p) { p.hidden = p.getAttribute('data-pane') !== t; });
+    if (t === 'map') loadMap();
   }
   Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) {
     b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); });
   });
+
+  // ---------- мапа (Google My Maps) ----------
+  var MAP_URL = 'https://www.google.com/maps/d/embed?mid=14SmaBRAck6Ei7MKT_fDhI5ZJZNp_-NI&ehbc=2E312F';
+  // Вантажимо лише після відкриття вкладки: щоб не гальмувати сторінку і не показувати помилку без інтернету
+  function loadMap() {
+    if ($('mapFrame')) return;
+    $('mapOff').hidden = navigator.onLine;
+    if (!navigator.onLine) return;
+    var f = document.createElement('iframe');
+    f.id = 'mapFrame'; f.title = 'Мапа'; f.allowFullscreen = true; f.src = MAP_URL;
+    $('mapBox').appendChild(f);
+  }
+  window.addEventListener('online', function () { if (!document.querySelector('[data-pane="map"]').hidden) loadMap(); });
+  // Розгортаємо стилями, а не Fullscreen API: Safari на iPhone його для сторінок не має
+  function setMapFull(on) {
+    $('mapBox').classList.toggle('full', on);
+    document.documentElement.classList.toggle('mapfull', on);
+    $('mapFull').textContent = on ? '✕ Згорнути' : '⛶ На весь екран';
+  }
+  $('mapFull').addEventListener('click', function () { setMapFull(!$('mapBox').classList.contains('full')); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('mapBox').classList.contains('full')) setMapFull(false); });
+
   $('kOdo').parentNode.style.cursor = 'pointer';
   $('kOdo').parentNode.addEventListener('click', function () { showTab('rem'); $('chkOdo').focus(); });
 
